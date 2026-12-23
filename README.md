@@ -61,7 +61,7 @@ which tests cover which file, and remembers where earlier work went. [What each 
 |---|---|---|
 | Cheaper sessions | **61% less** per task from the files alone, **77%** with everything on; every run passed | 8 small tasks in one project, one run each, Sonnet |
 | Trails | The right file among five guesses for 64% to 74% of past commits. **No gain seen in live sessions** | 543 commits in two projects; 6 bugs live |
-| The game's own MCP | An agent can play a game and draft its moments for $0.18 to $0.32. **No saving shown yet** | two games; a draft still needs a person |
+| The game's own MCP | An agent can play a game, or a part of one, and draft its moments for $0.18 to $0.53. **No saving shown yet** | three games; a draft still needs a person |
 
 Dollars are Claude Code's own estimates at API prices, not what a monthly plan charges. [The full numbers, what did not work, and
 how to measure your own project](docs/results.md).

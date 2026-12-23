@@ -48,6 +48,14 @@ $0.32 before it ran out of usage. Eight real playtest notes on that game were th
 one written by hand for 3. So treat a draft as a start. A single small change to the TIC-80 game cost about the same with and without
 all this ($0.035 and $0.030, one run each), so no saving is claimed. It has not been tried with a Unity MCP server, or by a team.
 
+Then two Sonnet sessions explored [Threadbare](https://github.com/endlessm/threadbare), an open-source Godot 4 game, at the same time:
+one its village, one a quest, each in a git worktree. Together they wrote 10 moments for $0.75 ($0.23 and $0.53), and the merge took all of them in with
+no conflict. Two of the claims were replayed, and what they said happens did happen, though one of the ways to get there had to be
+adjusted, as a guard was elsewhere at that second. Neither session got far: one never passed the first guard, and the other never found
+how to talk to people. `play` has listed a game's keys since then. The two areas did not overlap, so joining moments that both sides
+found has only been checked in the scenarios. Of five made-up player remarks, three led to a moment, and one of those three was not
+the best one.
+
 Trails have [numbers of their own](trails.md).
 
 ## Measure it on your project
