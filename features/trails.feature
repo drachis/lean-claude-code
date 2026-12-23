@@ -66,6 +66,16 @@ Feature: Trails
     When 6 sessions that each edited a file of their own end at the same moment
     Then the map has all 6 files
 
+  Scenario: A session that ends while another is slowly writing waits for it
+    Given another session is writing the map for 4 more seconds
+    When 2 sessions that each edited a file of their own end at the same moment
+    Then the map has all 2 files
+
+  Scenario: A session cut off while writing does not stop the others for ever
+    Given a session was cut off while writing the map
+    When 2 sessions that each edited a file of their own end at the same moment
+    Then the map has all 2 files
+
   Scenario: A full map still takes new places, and old ones fade
     Given the map holds 3 places, all used often half a year ago
     When a place is used for the first time today

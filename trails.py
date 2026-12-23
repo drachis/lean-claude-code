@@ -44,6 +44,7 @@ C_LIKE = re.compile(r"^[A-Za-z_][\w\s*&:<>,~]*?\b(\w+)\s*\([^;]*$")      # int m
 TIMES = "\u00d7"
 RARE = 0.02      # a word that at most this share of commits use says enough on its own
 CHANGES = re.compile(r"(?:^|_)(?:add|change|create|delete|edit|modify|remove|rename|save|set|update|write)(?:_|$)")    # an MCP tool's name
+WAIT = 20               # seconds for others to finish writing; the hook itself may take 30
 TASKS = 100             # finished tasks kept for the retro
 SWEEP = 12       # a commit that touches more files than this says little about any of them
 
@@ -307,16 +308,20 @@ def finish(s: dict, answer: str, root: Path, cwd: str, cfg: dict) -> None:
     if not places or len(words(s["request"])) < 2:
         return
     lock = HERE / "lock"
-    for _ in range(20):         # sessions may end at the same moment
+    end = time.time() + WAIT
+    while True:                 # sessions may end at the same moment, on a busy machine
         try:
             os.close(os.open(lock, os.O_CREAT | os.O_EXCL))
             break
         except OSError:
-            if lock.exists() and time.time() - lock.stat().st_mtime > 30:
-                lock.unlink(missing_ok=True)
-            time.sleep(0.1)
-    else:
-        return
+            try:                # left behind by one that was cut off
+                if time.time() - lock.stat().st_mtime > WAIT / 2:
+                    lock.unlink(missing_ok=True)
+            except OSError:
+                pass
+            if time.time() > end:
+                return
+            time.sleep(0.05)
     try:
         m = HERE / "MAP.md"
         rows = {p: r for p, r in read_map(m.read_text("utf-8") if m.exists() else "").items() if exists(root, p)}
@@ -328,7 +333,12 @@ def finish(s: dict, answer: str, root: Path, cwd: str, cfg: dict) -> None:
             kept = json.loads(t.read_text("utf-8")) if t.exists() else []
             t.write_text(json.dumps((kept + [{"request": s["request"], "places": places}])[-TASKS:], ensure_ascii=False, indent=1), "utf-8")
     finally:
-        lock.unlink(missing_ok=True)
+        for _ in range(100):    # Windows refuses while another is looking at it, which is over in a moment
+            try:
+                lock.unlink(missing_ok=True)
+                break
+            except PermissionError:
+                time.sleep(0.02)
 
 
 def main() -> None:

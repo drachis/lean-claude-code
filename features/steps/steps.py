@@ -4,6 +4,7 @@ import re
 import subprocess
 import sys
 import threading
+import time
 import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
@@ -585,3 +586,17 @@ def _(c): assert len(c.rows_tried) >= 3 and len({r[1] for r in c.rows_tried}) ==
 
 @then("the search has no hits")
 def _(c): assert c.rows_tried and all(int(r[1]) > 0 and r[2] == "0%" for r in c.rows_tried), c.done
+
+
+@given("another session is writing the map for 4 more seconds")
+def _(c):
+    lock = c.root / ".claude/trails/lock"
+    lock.touch()
+    threading.Timer(4, lock.unlink).start()
+
+
+@given("a session was cut off while writing the map")
+def _(c):
+    lock = c.root / ".claude/trails/lock"
+    lock.touch()
+    os.utime(lock, (time.time() - 60,) * 2)
