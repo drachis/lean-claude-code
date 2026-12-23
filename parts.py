@@ -28,6 +28,7 @@ import re
 import sqlite3
 import subprocess
 import sys
+import threading
 from collections import Counter, defaultdict
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
@@ -519,12 +520,17 @@ def tools(project: Project) -> list[dict]:
 PLAY = tool("play", "Play this Godot game for a moment and see it: press things, take pictures, get the engine's errors. The window stays out "
             "of the person's way, and their saves are not touched; progress is kept from one run to the next. steps has one on each line, "
             "each after its time in seconds: 1 look (the texts and buttons on the screen, and where), 1.5 click 300 200, 2 move 300 200, "
-            "2.5 key Escape, 3 key Right 1.5 (held that long), 5 shot (a picture, at most 6).", ["steps"], steps={"type": "string"},
-            fresh={"type": "boolean", "description": "start without saved progress"}, seconds={"type": "number", "description": "stop it after this long, 60 if not given, 300 at most"})
+            "2.5 key Escape, 3 key Right 1.5 (held that long), 5 shot (a picture, at most 6). Several runs may go at once, each with a "
+            "save of its own; start_from makes that save a copy of another, to branch off from where it got to.", ["steps"], steps={"type": "string"},
+            fresh={"type": "boolean", "description": "start without saved progress"}, seconds={"type": "number", "description": "stop it after this long, 60 if not given, 300 at most"},
+            save={"type": "string", "description": "a name, main if not given"}, start_from={"type": "string"},
+            scene={"type": "string", "description": "start in this .tscn instead of at the title screen, such as the level a task is about"})
 
 
 def played(project: Project, args: dict) -> list[dict]:
-    report, pictures = play.play(project.root, str(args.get("steps", "")), bool(args.get("fresh")), int(min(300, args.get("seconds") or 60)))
+    report, pictures = play.play(project.root, str(args.get("steps", "")), bool(args.get("fresh")), int(min(300, args.get("seconds") or 60)),
+                                  str(args.get("save") or "main"), str(args.get("start_from") or ""),
+                                  str(args.get("scene") or ""))
     return [{"type": "text", "text": report}] + [{"type": "image", "data": base64.b64encode(p).decode(), "mimeType": "image/jpeg"} for p in pictures]
 
 
@@ -556,8 +562,6 @@ def call(project: Project, name: str, args: dict) -> dict:
             text = project.look(args.get("places") or [], args.get("find") or "")
         elif name == "change":
             text = project.change(args.get("edits") or [])
-        elif name == "play" and (project.root / "project.godot").exists():
-            return {"content": played(project, args)}
         elif name == "things" and not game.exists(project.root):
             raise Refused(f"{game.NAME}/ says nothing yet: the explore skill has a session play the game and write it")
         elif game.exists(project.root):
@@ -565,13 +569,29 @@ def call(project: Project, name: str, args: dict) -> dict:
         else:
             raise Refused(f"no tool {name!r}")
         return {"content": [{"type": "text", "text": text}]}
-    except (Refused, game.Mistake, play.CannotPlay) as e:
-        return {"content": [{"type": "text", "text": str(e)}], "isError": True}
     except Exception as e:      # the server has to outlive one bad call
-        return {"content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}], "isError": True}
+        return refusal(e)
+
+
+def refusal(e: Exception) -> dict:
+    said = str(e) if isinstance(e, (Refused, game.Mistake, play.CannotPlay)) else f"{type(e).__name__}: {e}"
+    return {"content": [{"type": "text", "text": said}], "isError": True}
 
 
 def serve(project: Project) -> None:
+    one = threading.Lock()
+
+    def say(answer: dict) -> None:
+        with one:
+            print(json.dumps(answer), flush=True)
+
+    def play_beside(id_, args: dict) -> None:
+        try:
+            result = {"content": played(project, args)}
+        except Exception as e:
+            result = refusal(e)
+        say({"jsonrpc": "2.0", "id": id_, "result": result})
+
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8", newline="\n")
     for row in sys.stdin:
@@ -597,13 +617,17 @@ def serve(project: Project) -> None:
             answer["result"] = {"messages": [{"role": "user", "content": {"type": "text", "text": game.explore()}}]}
         elif ask == "tools/list":
             answer["result"] = {"tools": tools(project) + ([PLAY] if (project.root / "project.godot").exists() else [])}
+        elif ask == "tools/call" and params.get("name") == "play" and (project.root / "project.godot").exists():
+            # it takes as long as the playing does, and several agents of a session share this server
+            threading.Thread(target=play_beside, args=(m["id"], params.get("arguments") or {})).start()
+            continue
         elif ask == "tools/call":
             answer["result"] = call(project, params.get("name", ""), params.get("arguments") or {})
         elif ask == "ping":
             answer["result"] = {}
         else:
             answer["error"] = {"code": -32601, "message": f"no method {ask}"}
-        print(json.dumps(answer), flush=True)
+        say(answer)
 
 
 if __name__ == "__main__":

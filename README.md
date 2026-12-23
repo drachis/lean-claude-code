@@ -35,7 +35,9 @@ claude plugin install lean@lean-claude-code --scope project
 
 **Then**, in a session:
 
-- `/lean:explore` plays the game through your engine's MCP server and drafts the moments from what it saw.
+- `/lean:explore` plays the game and drafts the moments from what it saw. In Godot 4 the plugin does the playing: it presses things
+  and takes pictures, out of your way. In other engines it needs an MCP server that can do that.
+- `/lean:merge` brings together what several explorers found, each in a part of a large world.
 - `/lean:retro` proposes corrections from what finished tasks were asked and where they ended up. You approve them.
 
 Your game's repo holds only the description. The tooling stays in the plugin, and the files are small so that several people can

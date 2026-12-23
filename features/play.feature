@@ -28,6 +28,33 @@ Feature: A session plays a Godot game: it presses things and sees pictures
     When the game is played with "1 look"
     Then Godot was asked to import it before playing
 
+  Scenario: An import that was cut off is done again, not met with a dialog on the person's screen
+    Given the game's import was cut off
+    When the game is played with "1 look"
+    Then Godot was asked to import it before playing
+
+  Scenario: An import that rewrites files git tracks says so
+    Given the game has not been imported
+    And git tracks its "icon.svg.import"
+    When the game is played with "1 look"
+    Then the play report mentions "rewrote 1 files that git tracks"
+
+  Scenario: A worktree takes over what the main copy has imported
+    Given an explorer's worktree of the game
+    When the game is played with "1 look"
+    Then Godot was not asked to import it
+    And the play report mentions "copied from"
+
+  Scenario: A run can start in the part of the world it is about
+    Given the game has a scene "desert/oasis.tscn"
+    When the game is played from the scene "desert/oasis.tscn"
+    Then the play report mentions "res://desert/oasis.tscn"
+
+  Scenario: A scene that is not there is refused, with where one of that name is
+    Given the game has a scene "desert/oasis.tscn"
+    When the game is played from the scene "oasis.tscn"
+    Then the play report mentions "no scene oasis.tscn in the project; there is desert/oasis.tscn"
+
   Scenario: Progress is kept between runs, apart from the player's own, until a fresh start
     When the game is played with "1 look"
     And the game is played with "1 look"
@@ -36,15 +63,38 @@ Feature: A session plays a Godot game: it presses things and sees pictures
     When the game is played afresh with "1 look"
     Then the play report mentions "run 1"
 
-  Scenario: One run of a game at a time
-    Given another session is playing the game for 40 more seconds
-    When the game is played with "1 look"
-    Then the play report mentions "being played by another session"
+  Scenario: Several runs of one game at once, each with a save of its own
+    When runs with the saves "north, south, sea" play at the same time
+    Then all of them were running at one time
+    And each save has seen 1 run
+    And the window was told not to take the keyboard in every run
+    And the game folder holds only what it did before
 
-  Scenario: A run that was cut off does not keep the game busy for ever
-    Given another session was playing the game until 1 second ago
+  Scenario: A run branches off from where another one got to
+    Given the save "castle" has been played 2 times
+    When the game is played with the save "tower", starting from "castle"
+    Then the play report mentions "run 3"
+    And the save "castle" has still seen 2 runs
+
+  Scenario: Two runs cannot write in one save
+    Given the save "main" is in use for 40 more seconds
+    When the game is played with "1 look"
+    Then the play report mentions "the save 'main' is in use"
+    And the play report mentions "give this run a save of its own"
+
+  Scenario: A run that was cut off does not keep its save for ever
+    Given the save "main" was in use until 1 second ago
     When the game is played with "1 look"
     Then the play report mentions "run 1"
+
+  Scenario: A game that was never imported is imported once, however many runs start
+    Given the game has not been imported
+    When runs with the saves "north, south, sea" play at the same time
+    Then Godot was asked to import it one time
+
+  Scenario: Agents of one session play at the same time through one server
+    When two agents of a session play at once, with the saves "north" and "south"
+    Then all of them were running at one time
 
   Scenario: A session plays through the game's own MCP server
     When the session plays "1 look; 2 shot"

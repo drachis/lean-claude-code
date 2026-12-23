@@ -33,6 +33,8 @@ on different branches do not meet in one file. This program does not: it is inst
     game.py PROJECT --retro         compares what finished tasks were asked with where they ended up, and shows the corrections
                                     that follow as a diff; with --apply it makes them
     game.py PROJECT --remember      has the plugin remember what tasks were asked and where they ended up, for the retro
+    game.py PROJECT --merge FOLDER...  takes in what others found: the .game/ of other copies or worktrees of the project. It shows
+                                    what would change and what a person has to settle; with --apply it makes the changes
 The explore skill has a session play the game and write the moments from what it saw.
 """
 
@@ -54,6 +56,7 @@ import trails
 
 NAME = ".game"
 WORDS = f"{NAME}/words.txt"
+WORDS_HEAD = "# Words people use for a moment, one on a line. Kept in order, so that branches merge."
 PARTS = {"moments": "moment", "things": "kind of thing", "actions": "action"}
 EACH = ("file", "entry", "value")
 MOST = 60
@@ -170,15 +173,18 @@ class Game:
 
     def things(self, kind: str, name: str) -> str:
         if not kind:
-            out = [f"moment {n}: {m.get('says', '')}" for n, m in self.moments.items()]
+            out = [f"moment {row}" for row in self.some("*")]
             out += [f"{k} ({len(self.all(k))}): {d.get('says', '')}" for k, d in self.kinds.items()]
             out += [f"action {n}({', '.join(a.get('args', {}))}): {a.get('says', '')}" for n, a in self.actions.items()]
             wrong = self.problems()
+            wrong = wrong[:20] + ([f"and {len(wrong) - 20} more, which game.py --check lists"] if len(wrong) > 20 else [])
             return "\n".join(out + (["", "To correct:"] + wrong if wrong else [])) or f"{NAME}/ declares nothing yet"
         if kind == "moment":
-            if name and name not in self.moments:
-                raise Mistake(f"no moment {name!r}; there is {', '.join(self.moments)}")
-            return self.moment(name) if name else "\n".join(f"{n}: {m.get('says', '')}" for n, m in self.moments.items())
+            if name and "*" not in name:
+                if name not in self.moments:
+                    raise Mistake(f"no moment {name!r}; there is {', '.join(list(self.moments)[:MOST])}")
+                return self.moment(name)
+            return "\n".join(self.some(name or "*")) or f"no moment fits {name}"
         if not name:
             have = self.all(kind)
             rows = [f"{n}: " + ", ".join(f"{k} = {v[:30]}" if k != "value" else v[:60] for k, v, _, _ in values[:6])
@@ -192,6 +198,13 @@ class Game:
             tests = self.project.tests(path)
             out += ["tests: " + ", ".join(tests[:5])] if tests else []
         return "\n".join(out)
+
+    def some(self, pattern: str) -> list[str]:
+        """The moments whose names fit, a line each. A large world has more than a session should read."""
+        fits = [n for n in self.moments if fnmatchcase(n, pattern)]
+        return [f"{n}: {self.moments[n].get('says', '')}" for n in fits[:MOST]] + (
+            [f"and {len(fits) - MOST} more: about(ask=...) finds the ones a task is about, and name=\"tower*\" lists those that begin so"]
+            if len(fits) > MOST else [])
 
     def moment(self, name: str) -> str:
         """What the player goes through, then what tunes it, then where it lives."""
@@ -351,12 +364,13 @@ def literal(old: str, new, what: str) -> str:
 
 def explore() -> str:
     """What the explore skill tells a session, for those who use the MCP server without the plugin."""
-    return (Path(__file__).resolve().parent / "skills/explore/SKILL.md").read_text("utf-8").split("---\n", 2)[2].strip()
+    return (Path(__file__).resolve().parent / "skills/explore/SKILL.md").read_text("utf-8").split("---\n", 2)[2].replace("$ARGUMENTS", "").strip()
 
 
-def words_in(root: Path) -> list[str]:
+def words_in(root: Path, text: str | None = None) -> list[str]:
     f = root / WORDS
-    return [r.strip() for r in f.read_text("utf-8").splitlines() if r.strip() and not r.startswith("#")] if f.exists() else []
+    text = text if text is not None else f.read_text("utf-8") if f.exists() else ""
+    return [r.strip() for r in text.splitlines() if r.strip() and not r.startswith("#")]
 
 
 def retro(project, tasks: list[dict]) -> tuple[dict[str, str], list[str]]:
@@ -386,7 +400,7 @@ def retro(project, tasks: list[dict]) -> tuple[dict[str, str], list[str]]:
             words.add(f"{n}: {whole(w, said)}")
             why.append(f"{n}: also {whole(w, said)!r}, from {len(said)} tasks")
     if why:
-        texts[WORDS] = "\n".join(["# Words people use for a moment, one on a line. Kept in order, so that branches merge.", *sorted(words)]) + "\n"
+        texts[WORDS] = "\n".join([WORDS_HEAD, *sorted(words)]) + "\n"
     for (n, p), said in sorted(places_for.items()):
         if len(said) >= 2:
             f = f"{NAME}/moments/{n}.toml"
@@ -402,9 +416,13 @@ def same_place(a: str, b: str) -> bool:
 
 
 def add_place(text: str, place: str) -> str:
-    """Adds a place to a moment's list, one on a line, leaving every other line and comment as it is."""
-    rows, have = text.rstrip("\n").split("\n"), tomllib.loads(text).get("where", [])
-    at = next((i for i, r in enumerate(rows) if re.match(r"\s*where\s*=", r)), len(rows))
+    return put(text, "where", [*tomllib.loads(text).get("where", []), place])
+
+
+def put(text: str, key: str, value: str | list[str]) -> str:
+    """Sets a text or a list, one item on a line, leaving every other line and comment as it is."""
+    rows = text.rstrip("\n").split("\n")
+    at = next((i for i, r in enumerate(rows) if re.match(rf"\s*{key}\s*=", r)), len(rows))
     end = at
     while end < len(rows):                      # a list may go on over several lines
         end += 1
@@ -413,8 +431,98 @@ def add_place(text: str, place: str) -> str:
             break
         except ValueError:
             continue
-    rows[at:end] = ["where = [", *(f"    {json.dumps(x, ensure_ascii=False)}," for x in [*have, place]), "]"]
+    said = lambda x: json.dumps(x, ensure_ascii=False)
+    rows[at:end] = [f"{key} = {said(value)}"] if isinstance(value, str) else [f"{key} = [", *(f"    {said(x)}," for x in value), "]"]
     return "\n".join(rows) + "\n"
+
+
+def merge(root: Path, others: list[Path]) -> tuple[dict[str, str], list[str], list[str]]:
+    """What others found, taken into this .game/: the files that change, what was taken, and what a person has to settle. Nothing
+    of either side is lost: lists are joined, and where two texts differ this side's stays and the other is told."""
+    texts, took, settle = {}, [], []
+    for other in others:
+        if not (other / NAME).is_dir():
+            raise Mistake(f"no {NAME}/ in {other}")
+        for f in sorted((other / NAME).glob("*/*.toml")):
+            path = f.relative_to(other).as_posix()
+            theirs = f.read_text("utf-8")
+            try:
+                d = tomllib.loads(theirs)
+                if path.startswith(f"{NAME}/moments/"):
+                    Game.moment_ok(f.stem, d)
+                ours = here(root, texts, path)
+                if ours == theirs:
+                    continue
+                if ours is None:
+                    texts[path] = theirs
+                    took.append(f"{path}: new, from {other.name}")
+                    continue
+                mine = tomllib.loads(ours)
+            except ValueError as e:
+                settle.append(f"{path} of {other.name} was not taken: {e}")
+                continue
+            if mine == d:
+                continue
+            if not path.startswith(f"{NAME}/moments/"):
+                settle.append(f"{path} is not the same in {other.name}: this one was kept. {differ(mine, d)}")
+                continue
+            a, b = mine.get("where", []), d.get("where", [])
+            if a and b and not any(same_place(x, y) for x in a for y in b):     # one name, two parts of the world
+                at = next(p for n in range(2, 1000) if here(root, texts, p := path[:-5] + f"_{n}.toml") in (None, theirs))
+                if here(root, texts, at) is None:
+                    texts[at] = theirs
+                    settle.append(f"{path} is another moment in {other.name}, which is now {at}: give both names that tell them apart")
+                continue
+            new = ours
+            for key in ("also", "where", "values"):
+                if more := [x for x in d.get(key, []) if x not in mine.get(key, [])]:
+                    new = put(new, key, [*mine.get(key, []), *more])
+                    took.append(f"{path}: {key} + {', '.join(more)}, from {other.name}")
+            reached = lambda m: m.get("reach") and not m["reach"].lower().startswith("not reached")
+            if reached(d) and not reached(mine):
+                new = put(new, "reach", d["reach"])
+                took.append(f"{path}: how to get there, from {other.name}")
+            for key in ("says", "reach"):
+                if d.get(key) and mine.get(key) and d[key] != mine[key] and (key == "says" or reached(d) and reached(mine)):
+                    settle.append(f"{path}: {key} was kept as {mine[key]!r}; {other.name} has {d[key]!r}")
+            if new != ours:
+                texts[path] = new
+        words = sorted({*words_in(root, texts.get(WORDS)), *words_in(other)})
+        if words != sorted(words_in(root, texts.get(WORDS))):
+            texts[WORDS] = "\n".join([WORDS_HEAD, *words]) + "\n"
+            took.append(f"{WORDS}: words from {other.name}")
+    return texts, took, settle + twins(root, texts)
+
+
+def here(root: Path, texts: dict[str, str], path: str) -> str | None:
+    """A file as it is, or as it will be."""
+    return texts.get(path) or ((root / path).read_text("utf-8") if (root / path).exists() else None)
+
+
+def differ(a: dict, b: dict) -> str:
+    return "; ".join(f"{k}: {a.get(k)!r} here, {b.get(k)!r} there" for k in dict.fromkeys([*a, *b]) if a.get(k) != b.get(k))
+
+
+def twins(root: Path, texts: dict[str, str]) -> list[str]:
+    """Moments with two names that may be one: a new one and any other, with a function in common or much the same words."""
+    said = {}
+    for path in {*texts, *(f.relative_to(root).as_posix() for f in (root / NAME / "moments").glob("*.toml"))}:
+        if path.startswith(f"{NAME}/moments/"):
+            try:
+                said[Path(path).stem] = tomllib.loads(here(root, texts, path))
+            except ValueError:
+                continue
+    out, new = [], {Path(p).stem for p in texts}
+    exact = {n: {w for w in m.get("where", []) if ":" in w} for n, m in said.items()}
+    words = {n: meant(f"{n.replace('_', ' ')} {m.get('says', '')}") for n, m in said.items()}
+    for a in sorted(said):
+        for b in sorted(said):
+            if a < b and (a in new or b in new) and re.sub(r"_\d+$", "", a) != re.sub(r"_\d+$", "", b):
+                if both := exact[a] & exact[b]:
+                    out.append(f"{a} and {b} may be one moment: both live in {', '.join(sorted(both))}")
+                elif len(words[a] & words[b]) * 2 > len(words[a] | words[b]):
+                    out.append(f"{a} and {b} may be one moment: they say much the same")
+    return out
 
 
 def write(root: Path, texts: dict[str, str]) -> None:
@@ -463,6 +571,12 @@ def draft(project) -> dict[str, str]:
     return out
 
 
+def show(root: Path, texts: dict[str, str]) -> None:
+    for path, text in texts.items():
+        before = (root / path).read_text("utf-8") if (root / path).exists() else ""
+        print("\n".join(difflib.unified_diff(before.splitlines(), text.splitlines(), path, path, lineterm="", n=1)))
+
+
 def main() -> int:
     import parts
     sys.stdout.reconfigure(encoding="utf-8")
@@ -481,9 +595,19 @@ def main() -> int:
         done = p.root / ".claude" / "trails" / "tasks.json"
         texts, why = retro(p, json.loads(done.read_text("utf-8")) if done.exists() else [])
         print("\n".join(why) or "Nothing to correct.")
-        for path, text in texts.items():
-            before = (p.root / path).read_text("utf-8") if (p.root / path).exists() else ""
-            print("\n".join(difflib.unified_diff(before.splitlines(), text.splitlines(), path, path, lineterm="", n=1)))
+        show(p.root, texts)
+        if "--apply" in how:
+            write(p.root, texts)
+        return 0
+    if "--merge" in how:
+        try:
+            texts, took, settle = merge(p.root, [Path(x).resolve() for x in how if not x.startswith("--")])
+        except Mistake as e:
+            sys.exit(str(e))
+        print("\n".join(took) or "Nothing new to take in.")
+        show(p.root, {path: text for path, text in texts.items() if (p.root / path).exists()})
+        if settle:
+            print("\n".join(["", "To settle, by someone who knows the game:", *settle]))
         if "--apply" in how:
             write(p.root, texts)
         return 0

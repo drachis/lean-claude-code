@@ -16,7 +16,7 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	_todo = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
 	_out = args[1]
-	var main := str(ProjectSettings.get_setting("application/run/main_scene", ""))
+	var main := args[2] if args.size() > 2 else str(ProjectSettings.get_setting("application/run/main_scene", ""))
 	if main == "" or change_scene_to_file(main) != OK:
 		print("PLAY problem: the main scene could not be loaded: '%s'" % main)
 		quit(1)

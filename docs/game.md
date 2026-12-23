@@ -67,6 +67,16 @@ You need not start from nothing:
 - `/lean:explore` has a session play the game through `play` or your engine's MCP server, then write the moments from what it saw.
 - `uv run game.py PROJECT`, in a clone of this repo, drafts the kinds of thing from your content files.
 
+**A large world: several explorers at once.** Give each a git worktree and a part of the game, such as `/lean:explore the desert`. Runs
+of one game can go at the same time. Each keeps its own save, and `start_from` makes a save a copy of another, so that explorers can
+branch off from the point one of them reached. Then, in the main copy:
+
+- `/lean:merge ../game-desert ../game-harbour` takes in what they found. New moments are added. For a moment that several found, their
+  words, places and numbers are joined.
+- What a script cannot know is listed for a person to settle: two texts that differ, one name used for two parts of the world, and two
+  names that may be one moment. Nothing found is dropped.
+- A session is never shown all of a large world: lists stop at 60, and `about` finds the moments a task is about.
+
 **Keep it right, together.**
 
 - `/lean:retro` compares what finished tasks were asked with where they ended up, and proposes corrections as a diff: words that two

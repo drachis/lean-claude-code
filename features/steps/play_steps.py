@@ -3,6 +3,7 @@ import os
 import shutil
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from behave import given, then, when
@@ -37,6 +38,7 @@ def plan(c, **more):
 def _(c):
     c.root = c.tmp / "game"
     (c.root / ".godot").mkdir(parents=True)
+    (c.root / ".godot/uid_cache.bin").touch()
     (c.root / "project.godot").write_text("config_version=5\n", "utf-8")
     plan(c)
     exe = c.tmp / ("stand-in.cmd" if os.name == "nt" else "stand-in")
@@ -52,7 +54,11 @@ def _(c): (c.root / "override.cfg").write_text("[display]\n", "utf-8")
 
 
 @given("the game has not been imported")
-def _(c): (c.root / ".godot").rmdir()
+def _(c): shutil.rmtree(c.root / ".godot")
+
+
+@given("the game's import was cut off")
+def _(c): (c.root / ".godot/uid_cache.bin").unlink()
 
 
 @given("the game prints the same engine error twice")
@@ -166,22 +172,87 @@ def _(c):
         os.environ.pop("GODOT") if had["GODOT"] is None else os.environ.update(GODOT=had["GODOT"])
 
 
-def busy(c, seconds):
-    os.environ["LEAN_PLAY_HOME"], old = c.env["LEAN_PLAY_HOME"], os.environ.get("LEAN_PLAY_HOME")
+def saves(c):
+    """Where the tool keeps the saves of this game."""
+    old = os.environ.get("LEAN_PLAY_HOME")
+    os.environ["LEAN_PLAY_HOME"] = c.env["LEAN_PLAY_HOME"]
     try:
-        f = play.home(c.root.resolve())
+        return play.home(c.root.resolve())
     finally:
         os.environ.pop("LEAN_PLAY_HOME") if old is None else os.environ.update(LEAN_PLAY_HOME=old)
+
+
+def runs_seen(c, save): return int((saves(c) / save / "runs").read_text())
+
+
+def in_use(c, save, seconds):
+    f = saves(c) / f"{save}.busy"
     f.parent.mkdir(parents=True, exist_ok=True)
-    f.with_name(f.name + ".busy").write_text(str(time.time() + seconds), "utf-8")
+    f.write_text(str(time.time() + seconds), "utf-8")
 
 
-@given("another session is playing the game for 40 more seconds")
-def _(c): busy(c, 40)
+@given('the save "{save}" is in use for 40 more seconds')
+def _(c, save): in_use(c, save, 40)
 
 
-@given("another session was playing the game until 1 second ago")
-def _(c): busy(c, -1)
+@given('the save "{save}" was in use until 1 second ago')
+def _(c, save): in_use(c, save, -1)
+
+
+@given('the save "{save}" has been played {n:d} times')
+def _(c, save, n):
+    for _ in range(n):
+        played(c, "1 look", "--save", save)
+    assert runs_seen(c, save) == n
+
+
+@when('the game is played with the save "{save}", starting from "{other}"')
+def _(c, save, other): played(c, "1 look", "--save", save, "--start-from", other)
+
+
+@then('the save "{save}" has still seen {n:d} runs')
+def _(c, save, n): assert runs_seen(c, save) == n
+
+
+@when('runs with the saves "{names}" play at the same time')
+def _(c, names):
+    plan(c, wait=2)
+    c.before, c.saves = files(c.root), names.split(", ")
+    with ThreadPoolExecutor(len(c.saves)) as pool:
+        c.runs = list(pool.map(lambda n: sh(c, sys.executable, ROOT / "play.py", c.root, "1 look", "--save", n, "--out", c.tmp / n, cwd=c.tmp), c.saves))
+    assert all(r.returncode == 0 for r in c.runs), c.runs
+
+
+@then("all of them were running at one time")
+def _(c):
+    times = [json.loads(x) for x in (c.tmp / "godot.json.times").read_text("utf-8").splitlines()]
+    assert len(times) == len(c.saves) and max(a for a, _ in times) < min(b for _, b in times), times
+
+
+@then("each save has seen 1 run")
+def _(c): assert [runs_seen(c, n) for n in c.saves] == [1] * len(c.saves)
+
+
+@then("the window was told not to take the keyboard in every run")
+def _(c): assert all("no_focus=true" in x["override"] for x in calls(c) if "--import" not in x["args"]), calls(c)
+
+
+@then("Godot was asked to import it one time")
+def _(c): assert sum("--import" in x["args"] for x in calls(c)) == 1, calls(c)
+
+
+@when('two agents of a session play at once, with the saves "{a}" and "{b}"')
+def _(c, a, b):
+    git(c, "init", "-q")
+    plan(c, wait=2)
+    c.saves = [a, b]
+    talk(c, {"method": "ping"})
+    for n, save in enumerate(c.saves, 7):
+        c.server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": n, "method": "tools/call",
+                                         "params": {"name": "play", "arguments": {"steps": "1 look", "save": save}}}) + "\n")
+    c.server.stdin.flush()
+    answers = [json.loads(c.server.stdout.readline()) for _ in c.saves]
+    assert {x["id"] for x in answers} == {7, 8} and not any(x["result"].get("isError") for x in answers), answers
 
 
 @when('the session plays "{steps}"')
@@ -194,3 +265,37 @@ def _(c, steps):
 
 @then("it is shown {n:d} picture")
 def _(c, n): assert len(c.shown) == n and c.shown[0]["mimeType"] == "image/jpeg" and c.shown[0]["data"]
+
+
+def tracked(c):
+    (c.root / ".gitignore").write_text(".godot\n", "utf-8")
+    git(c, "init", "-q")
+    git(c, "add", "-A")
+    git(c, "-c", "user.name=a", "-c", "user.email=a@b", "commit", "-qm", "The game")
+
+
+@given('git tracks its "{name}"')
+def _(c, name):
+    (c.root / name).write_text("[remap]\n", "utf-8")
+    tracked(c)
+
+
+@given("an explorer's worktree of the game")
+def _(c):
+    tracked(c)
+    git(c, "worktree", "add", "-q", str(c.tmp / "game-desert"))
+    c.root = c.tmp / "game-desert"
+
+
+@then("Godot was not asked to import it")
+def _(c): assert not any("--import" in x["args"] for x in calls(c)), calls(c)
+
+
+@given('the game has a scene "{path}"')
+def _(c, path):
+    (c.root / path).parent.mkdir(parents=True)
+    (c.root / path).write_text("[gd_scene format=3]\n", "utf-8")
+
+
+@when('the game is played from the scene "{path}"')
+def _(c, path): played(c, "1 look", "--scene", path)

@@ -15,14 +15,23 @@ override = root / "override.cfg"
 with open(os.environ["FAKE_GODOT"] + ".log", "a", encoding="utf-8") as f:
     f.write(json.dumps({"args": args, "user": str(user), "override": override.read_text("utf-8") if override.exists() else ""}) + "\n")
 if "--import" in args:
-    (root / ".godot").mkdir()
+    time.sleep(plan.get("wait", 0))
+    (root / ".godot").mkdir(exist_ok=True)
+    for f in root.glob("*.import"):
+        f.write_text(f.read_text("utf-8") + "newer=true\n", "utf-8")
+    (root / ".godot/uid_cache.bin").touch()
     sys.exit(0)
 
-steps, out = args[args.index("--") + 1:]
+began = time.time()
+time.sleep(plan.get("wait", 0))
+with open(os.environ["FAKE_GODOT"] + ".times", "a", encoding="utf-8") as f:
+    f.write(json.dumps([began, time.time()]) + "\n")
+steps, out, *scene = args[args.index("--") + 1:]
 count = user / "runs"
 runs = int(count.read_text()) + 1 if count.exists() else 1
 count.write_text(str(runs))
 print("PLAY window 1280 720", flush=True)
+print(f"PLAY   Label \"{(scene or ['the title screen'])[0]}\" at 20 20", flush=True)
 print(f"PLAY   Label \"run {runs}\" at 10 10", flush=True)
 for row in plan.get("output", []):
     print(row, flush=True)

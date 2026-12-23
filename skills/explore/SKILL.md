@@ -1,12 +1,18 @@
 ---
 name: explore
 description: Play the game as a new player would, and write down what players go through in the game's .game/ folder.
+argument-hint: "[part of the game]"
 disable-model-invocation: true
 ---
 Get to know this game as a player does, and write that down in the .game/ folder at the top of the project.
 
-1. Play before you read any code. Use the play tool if there is one, else the tools of the engine or the game, to run it, press what a new player would press, and look
-   at the pictures. Get past the title screen. Play well, play badly, and do nothing for a while.
+The part of the game to explore, or the whole of it if none is named here: $ARGUMENTS
+
+If you have neither a play tool nor an engine's tools that run the game, stop now and say so, as nobody can write down what they did
+not see. Do not search the computer for the engine, and do not start it from a shell: it could take over the person's screen.
+
+1. Play before you read any code. Use the play tool if there is one, else the engine's tools, to run it, press what a new player would
+   press, and look at the pictures. Get past the title screen. Play well, play badly, and do nothing for a while.
 2. Note the moments a player goes through: what starts, what they do again and again, what goes right, what goes wrong, how it ends.
    About 5 to 10. Use a player's words, not the code's.
 3. Only then find where each lives in the code (about and look help), and what tunes it.

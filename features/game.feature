@@ -256,3 +256,63 @@ Feature: The game as software with an MCP of its own
     Given an empty trails folder made by hand
     Then the plugin's "prompt" hook makes the project's trails
     And git shows only the settings of the trails
+
+  Scenario: What two explorers found in different parts of the world comes together
+    Given another copy where "tower_falls" says "The tower comes down" and lives in "core/hud.gd"
+    And a third copy where "key_glints" says "The key glints in the dark" and lives in "core/door.gd"
+    When their finds are merged and applied
+    Then it proposes "tower_falls.toml: new"
+    And it proposes "key_glints.toml: new"
+    And nothing is left to settle
+    And the description is right after a check
+
+  Scenario: Two who found the same moment keep what both know of it
+    Given another copy where "door_opens" also is called "portcullis" and lives in "core/hud.gd" too
+    When their finds are merged and applied
+    Then "door_opens" knows "portcullis" and "exit"
+    And "door_opens" lives in "core/door.gd" and "core/hud.gd"
+    And every comment in the moment's file is still there
+
+  Scenario: Two who tell one moment differently are both heard
+    Given another copy where "door_opens" says "The door creaks open" instead
+    When their finds are merged and applied
+    Then it proposes "The door creaks open"
+    And it proposes "To settle"
+    And the project's "door_opens" says what it said before
+
+  Scenario: One name for two parts of the world makes two moments
+    Given another copy where "door_opens" is about "core/hud.gd" and nothing else
+    When their finds are merged and applied
+    Then it proposes "door_opens_2.toml: give both names that tell them apart"
+    When their finds are merged and applied
+    Then it proposes "Nothing new to take in"
+
+  Scenario: Two names for what may be one moment are pointed out, not joined
+    Given another copy where "gate_lifts" says "The gate goes up" and lives in "core/door.gd:open_door"
+    When their finds are merged and applied
+    Then it proposes "door_opens and gate_lifts may be one moment: both live in core/door.gd:open_door"
+
+  Scenario: The one who got there says how
+    Given a moment "sea_ends" nobody reached here, which another copy reached by "sail east for 40 seconds"
+    When their finds are merged and applied
+    Then "sea_ends" is reached by "sail east for 40 seconds"
+
+  Scenario: A merge shows what it would do before it does it
+    Given another copy where "tower_falls" says "The tower comes down" and lives in "core/hud.gd"
+    When their finds are merged
+    Then it proposes "tower_falls.toml: new"
+    And no file of the project has changed
+
+  Scenario: A world with hundreds of moments does not fill a session
+    Given 300 more moments
+    When the session asks for things
+    Then it is told "more: about(ask=...)"
+    And the answer is shorter than 6000 characters
+
+  Scenario: Hundreds of moments whose code has moved do not fill a session either
+    Given 300 more moments
+    And the function "open_door" is renamed to "slide_open"
+    And the file they all live in is gone
+    When the session asks for things
+    Then it is told "more, which game.py --check lists"
+    And the answer is shorter than 9000 characters

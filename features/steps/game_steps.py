@@ -3,6 +3,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tomllib
 
 from behave import given, then, when
 from parts_steps import talk, use
@@ -198,7 +199,7 @@ def _(c): c.done = sh(c, sys.executable, ROOT / "game.py", c.root, "--retro", "-
 
 
 @then('it proposes "{text}"')
-def _(c, text): assert text in c.done.stdout, (c.done, (c.root / ".claude/trails/tasks.json").read_text("utf-8"))
+def _(c, text): assert text in c.done.stdout, c.done
 
 
 @then('it does not propose "{text}"')
@@ -393,3 +394,110 @@ def _(c):
 
 @given('the game\'s action is called "{name}"')
 def _(c, name): (c.root / ".game/actions/play_level.toml").rename(c.root / f".game/actions/{name}.toml")
+
+
+def copy(c, name="second"):
+    """Another copy of the project, as an explorer in a worktree of its own has it."""
+    c.others = [*getattr(c, "others", []), c.tmp / name]
+    shutil.copytree(c.root, c.others[-1], ignore=shutil.ignore_patterns(".git"))
+    return c.others[-1] / ".game/moments"
+
+
+def told(says, *where): return f"says = {json.dumps(says)}\nwhere = {json.dumps(where)}\n"
+
+
+def moment_of(c, name): return tomllib.loads((c.root / f".game/moments/{name}.toml").read_text("utf-8"))
+
+
+@given('another copy where "{name}" says "{says}" and lives in "{place}"')
+def _(c, name, says, place): (copy(c) / f"{name}.toml").write_text(told(says, place), "utf-8")
+
+
+@given('a third copy where "{name}" says "{says}" and lives in "{place}"')
+def _(c, name, says, place): (copy(c, "third") / f"{name}.toml").write_text(told(says, place), "utf-8")
+
+
+@given('another copy where "{name}" also is called "{word}" and lives in "{place}" too')
+def _(c, name, word, place):
+    f = copy(c) / f"{name}.toml"
+    f.write_text(f.read_text("utf-8").replace('["exit"', f'["{word}", "exit"').replace('where = [', f'where = ["{place}", '), "utf-8")
+    mine = c.root / f".game/moments/{name}.toml"
+    c.comment = "# the first thing a new player sees"
+    mine.write_text(c.comment + "\n" + mine.read_text("utf-8"), "utf-8", newline="\n")
+
+
+@given('another copy where "{name}" says "{says}" instead')
+def _(c, name, says):
+    f, c.said = copy(c) / f"{name}.toml", moment_of(c, name)["says"]
+    f.write_text(f.read_text("utf-8").replace(c.said, says), "utf-8")
+
+
+@given('another copy where "{name}" is about "{place}" and nothing else')
+def _(c, name, place): (copy(c) / f"{name}.toml").write_text(told("The way to the cellar opens", place), "utf-8")
+
+
+@given('a moment "{name}" nobody reached here, which another copy reached by "{how}"')
+def _(c, name, how):
+    (copy(c) / f"{name}.toml").write_text(told("The sea ends in fog", "core/hud.gd") + f'reach = "{how}"\n', "utf-8")
+    put(c, f".game/moments/{name}.toml", told("The sea ends in fog", "core/hud.gd") + 'reach = "not reached: no boat"\n')
+
+
+@given("{n:d} more moments")
+def _(c, n):
+    for i in range(n):
+        put(c, f".game/moments/place_{i:03}.toml", told(f"Something happens at place {i}", "core/hud.gd"))
+
+
+@when("their finds are merged")
+def _(c):
+    c.before = snapshot(c)
+    c.done = sh(c, sys.executable, ROOT / "game.py", c.root, "--merge", *c.others)
+    assert c.done.returncode == 0, c.done
+
+
+@when("their finds are merged and applied")
+def _(c):
+    c.done = sh(c, sys.executable, ROOT / "game.py", c.root, "--merge", *c.others, "--apply")
+    assert c.done.returncode == 0, c.done
+
+
+@then("nothing is left to settle")
+def _(c): assert "To settle" not in c.done.stdout, c.done
+
+
+@then("the description is right after a check")
+def _(c):
+    done = sh(c, sys.executable, ROOT / "game.py", c.root, "--check")
+    assert done.returncode == 0, done
+
+
+@then('"{name}" knows "{a}" and "{b}"')
+def _(c, name, a, b): assert {a, b} <= set(moment_of(c, name)["also"]), moment_of(c, name)
+
+
+@then('"{name}" lives in "{a}" and "{b}"')
+def _(c, name, a, b): assert {a, b} <= {w.partition(":")[0] for w in moment_of(c, name)["where"]}, moment_of(c, name)
+
+
+@then("every comment in the moment's file is still there")
+def _(c): assert c.comment in (c.root / ".game/moments/door_opens.toml").read_text("utf-8")
+
+
+@then('the project\'s "{name}" says what it said before')
+def _(c, name): assert moment_of(c, name)["says"] == c.said, moment_of(c, name)
+
+
+@then('"{name}" is reached by "{how}"')
+def _(c, name, how): assert moment_of(c, name)["reach"] == how, moment_of(c, name)
+
+
+@then("no file of the project has changed")
+def _(c): assert snapshot(c) == c.before
+
+
+@then("the answer is shorter than {n:d} characters")
+def _(c, n): assert len(c.told) < n, len(c.told)
+
+
+@given("the file they all live in is gone")
+def _(c): (c.root / "core/hud.gd").unlink()
