@@ -71,6 +71,7 @@ def tests_block(root: Path, command: str) -> str:
         rows = rows[:MAX_LINES] + [f"- ({left} more files not listed: search the tests for the file's name)"]
     return "\n".join([START, "## Tests", f"Run only the test files that cover what you changed: `{command}`"
                       + (", with those files in place of {tests}." if "{tests}" in command else "."),
+                      "If a file is not listed, search the tests for what it does, and say so if nothing covers it.",
                       "Test files that mention each source file:", *rows, END])
 
 

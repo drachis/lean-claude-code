@@ -2,7 +2,7 @@
 
 A setup that makes small, well-defined code tasks in Claude Code cheaper, and a bench to check that on your own project.
 
-On eight small tasks in one real project (a Godot game, with Sonnet), the files alone cut the estimated cost by **62%**,
+On eight small tasks in one real project (a Godot game, with Sonnet), the files alone cut the estimated cost by **60%**,
 and everything together by **82%**. Every run passed its check. [Results](#results) and [limits](#limits) are below.
 
 It is two Python scripts with no packages to install.
@@ -76,16 +76,27 @@ Six tasks were small edits and two were questions about the code. Figures are me
 
 | setup | passed | $ est. | input tokens | output tokens | $ against raw |
 |---|---|---|---|---|---|
-| `raw`: Claude Code as it comes, no `CLAUDE.md` | 8/8 | $0.094 | 180k | 813 | |
-| `lean`: the files only | 8/8 | $0.036 | 43k | 579 | -62% |
-| `lean@fast`: and `lean.py run` | 8/8 | $0.023 | 40k | 544 | -76% |
-| `lean@max`: and `--short-prompt --three-tools` | 8/8 | $0.017 | 23k | 398 | -82% |
+| `raw`: Claude Code as it comes, no `CLAUDE.md` | 8/8 | $0.098 | 211k | 877 | |
+| `lean`: the files only | 8/8 | $0.039 | 49k | 818 | -60% |
+| `lean@fast`: and `lean.py run` | 8/8 | $0.024 | 39k | 584 | -75% |
+| `lean@max`: and `--short-prompt --three-tools` | 8/8 | $0.018 | 25k | 408 | -82% |
+
+A round just before it, with one line of the test list worded differently, gave -62%, -76% and -82%, also 32 of 32.
 
 Input counts cached tokens too. MCP servers were off in every setup. With one run each, small gaps mean little. Sessions
 ran close together, so they shared warm caches; a session on its own gains less from the 5-minute cache.
 
 Earlier rounds, with a hand-tuned version of the same files on the same 8 tasks, came out alike: raw $0.102 (48 runs, 46
 passed), files $0.031 (16 of 16), everything $0.017 (16 of 16). Raw ran in earlier rounds than the others there.
+
+**Is the work as good?** The checks only see whether the requested change was made, so we also looked further:
+
+- Lean sessions ran tests after 15 of their 18 edits, raw ones after 1 of 6. In the earlier rounds raw always ran them
+  and the lean setups did in 10 to 12 of 12 runs. `bench/tested.py` counts this.
+- We read the edits of the round before side by side. They matched, except on a task that added a keyboard shortcut:
+  raw also fixed a side effect (the key would press the last button clicked) and the lean setups did not. Over all
+  rounds raw caught it in 2 of 8 runs, and lean setups once in many more. Review the result as you would any change.
+- Time is not a clear gain: lean sessions spent less time in the model, but several ran tests that raw skipped.
 
 **One larger task,** a change across two systems, varied too much to give a saving: raw cost $0.20 and $0.23, the files
 alone $0.09, $0.09, $0.21 and $0.35, and everything together $0.10 and $0.15.
