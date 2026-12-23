@@ -17,6 +17,7 @@ It is a few Python scripts. [uv](https://docs.astral.sh/uv/) fetches the Python 
 | 5-minute cache | Writes the prompt cache at the 5-minute price, not the dearer 1-hour one | `lean.py run` |
 | Low effort | `--effort low` | `lean.py run` |
 | Trails | Hooks that remember where work went, and offer it to later requests that sound alike | `.claude/settings.local.json`, yours alone |
+| The game's own MCP (optional) | Tells a session what the game is, [as its players know it](#the-game-as-software-with-an-mcp-of-its-own) | a plugin, and `.game/` in the game |
 | Three tools (optional) | Only Bash, Read and Edit | `--three-tools` |
 
 ## Set it up
@@ -122,47 +123,78 @@ Check your own project first; it starts no session: `uv run bench/replay.py PATH
 ## The game as software with an MCP of its own
 
 An engine's MCP server knows the engine: scenes, nodes, run, stop. It does not know your game, so every fresh session finds its
-way through it again. `game.toml`, in your project, says what the game is **as its players know it**, and this repo's MCP server
-gives that to a session, next to the engine's own server.
+way through it again. A `.game/` folder in the game's repo says what the game is **as its players know it**, and this repo's MCP
+server gives that to a session, next to the engine's own server.
+
+| what | where it lives | who shares it |
+|---|---|---|
+| What the game is: moments, things, actions, words | `.game/` in the game's repo | everyone, through git |
+| Which tooling the game uses | a few lines in the game's `.claude/settings.json` | everyone, through git |
+| The tooling | a Claude Code plugin, installed beside the game | the same version for everyone |
+| What your sessions did (trails) | `.claude/trails/`, ignored by git | only you |
+
+**Set it up.** Once, in the game's folder, by one person, who then commits `.claude/settings.json`:
+
+```
+claude plugin marketplace add drachis/lean-claude-code --scope project
+claude plugin install lean@lean-claude-code --scope project
+```
+
+Everyone else runs the second line once in their clone. It needs [uv](https://docs.astral.sh/uv/) on the PATH. A new version
+reaches people when they run `claude plugin update lean@lean-claude-code`.
+
+**Describe the game.** One small file for each thing, so that people adding things do not meet in one file:
 
 ```toml
-[moments.door_opens]                                  # something the player goes through
+# .game/moments/door_opens.toml                         something the player goes through
 says = "The door slides open and the way on lights up"
-also = ["exit", "way out"]                            # other words people use for it
 reach = "hold right for 3 seconds from the start"     # how to get there, for a person or the engine's tools
 where = ["core/door.gd:open_door", "core/room.tscn"]  # what makes it happen
 values = ["timing:fade.*"]                            # what tunes it
 
-[things.timing]                                       # a kind of thing the game is made of
+# .game/things/timing.toml                              a kind of thing the game is made of
 says = "How long something takes, in seconds"
 files = "data/timing.json"
 each = "value"                                        # or "entry", or "file" for one thing in each file
 
-[actions.play_level]                                  # something the game can do: becomes a tool
+# .game/actions/play_level.toml                         something the game can do: becomes a tool
 says = "Start the game at a level"
 run = ["$GODOT", "--path", ".", "--", "--level", "{level}"]
 args = { level = "level" }                            # only names of things of that kind are let through
+
+# .game/words.txt                                       more words people use, one on a line
+door_opens: exit
+door_opens: way out
 ```
 
-Start a session with it: `lean.py run --parts`, from your game's folder as shown above. Then "the exit is hard to see" leads to that moment, how to get there, its
-numbers and its code. The tools are `about`, `look`, `change`, `things`, `set` (changes one value, checks its type, runs the tests
-that cover it) and one for each action. Reading needs no permission; `set`, `change` and actions ask, as always. An action runs the
-program that `game.toml` names, so read a stranger's `game.toml` before you allow one.
+Then "the exit is hard to see" leads to that moment, how to get there, its numbers and its code. The tools are `about`, `look`,
+`change`, `things`, `set` (changes one value, checks its type, runs the tests that cover it) and one for each action. Claude Code
+asks before it uses them, as for any MCP server; allow the reading ones to be asked less. An action runs the program its file names,
+so read a stranger's `.game/actions/` before you allow one.
 
-**Writing it.** You need not start from nothing:
+You need not start from nothing:
 
-- `/mcp__project__explore` has a session play the game through your engine's MCP server, then write the moments from what it saw.
-- `uv run game.py PROJECT` prints the kinds of thing it can guess from your content files.
+- `/lean:explore` has a session play the game through your engine's MCP server, then write the moments from what it saw.
+- `uv run game.py PROJECT`, in a clone of this repo, drafts the kinds of thing from your content files.
 
-**Keeping it right.** With trails on, each finished task leaves what was asked and where it ended up. `uv run game.py PROJECT
---retro` turns that into corrections, without a model: words that two or more tasks used for a moment that did not know them, places
-that tasks ended up in, and places that are gone. It shows a diff; `--apply` writes it. It never changes the file by itself, as a
-wrong entry would mislead every later session.
+**Keep it right, together.**
+
+- `/lean:retro` compares what finished tasks were asked with where they ended up, and proposes corrections as a diff: words that two
+  or more tasks used for a moment that did not know them, and places they ended up in. The comparing is a script, not a model. It
+  needs trails, and changes nothing until you say so, as a wrong entry would mislead everyone's later sessions.
+- **Merging:** two people adding moments, or places to different moments, do not conflict. Words added on both sides are both kept
+  (`merge=union`, which git does itself; we have not checked what GitHub's merge button does with it). Two people rewriting the same
+  moment get an ordinary conflict, and until it is settled only that moment is left out.
+- **On your build server:** `uv run game.py PROJECT --check` fails when a moment points at code that has moved or gone.
+
+Without the plugin, `lean.py run --parts` starts a single session with the same tools.
 
 **What has been tried.** On one small TIC-80 game with that engine's MCP server, a Sonnet session played it and wrote 11 moments
 for $0.18, then corrected the names it had got wrong for $0.07. The times it gave for two of them were checked against the game and
-held. A single small change to that game cost about the same with and without this ($0.035 and $0.030, one run each), so no saving is
-claimed. The retro is tested only on made-up tasks. It has not been tried with a Godot or Unity MCP server.
+held. On a larger Godot game, with Coding-Solo/godot-mcp and a helper to press buttons and take pictures, it wrote 8 moments for
+$0.32 before it ran out of usage. Eight real playtest notes on that game were then looked up: its draft led to the right moment for 2,
+one written by hand for 3. So treat a draft as a start. A single small change to the TIC-80 game cost about the same with and without
+all this ($0.035 and $0.030, one run each), so no saving is claimed. It has not been tried with a Unity MCP server, or by a team.
 
 ## Results
 
