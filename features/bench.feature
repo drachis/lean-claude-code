@@ -33,6 +33,12 @@ Feature: Measuring setups fairly
     Then it stops and says "Run the same command again to carry on"
     And no run counts as done
 
+  Scenario: Trails that did not run are not measured
+    Given Claude Code will not run the hooks
+    When I run the bench on one task with the setups "lean"
+    Then it stops and says "the trail hooks failed"
+    And no run counts as done
+
   Scenario Outline: Whether a task was done
     Given Claude Code will answer "<answer>" and write "<text>" to "src/upload.py"
     When a task that needs <rule> is checked

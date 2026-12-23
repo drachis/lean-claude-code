@@ -486,6 +486,10 @@ def _(c): assert c.had == 2 == len(started(c)), (c.had, c.done)
 def _(c): fake(c, limit=True)
 
 
+@given("Claude Code will not run the hooks")
+def _(c): fake(c, no_hooks=True)
+
+
 @then("no run counts as done")
 def _(c): assert not list((c.tmp / "runs/r1").glob("*.check"))
 

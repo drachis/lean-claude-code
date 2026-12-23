@@ -70,7 +70,7 @@ def run_one(out: Path, commit: str, setup: str, name: str, task: dict, rep: int,
     if setup.startswith("lean"):
         lean.install_trails(where)
     args, env = ([], {}) if SETUPS[setup] is None else lean.cheap(**SETUPS[setup])
-    cmd = [lean.claude(), "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
+    cmd = [lean.claude(), "-p", "--output-format", "stream-json", "--verbose", "--include-hook-events", "--permission-mode", "acceptEdits",
            "--strict-mcp-config", "--no-session-persistence", "--model", model, *args, "--allowedTools", *TOOLS]
     with log.open("wb") as f:
         subprocess.run(cmd, input=task["prompt"].encode(), stdout=f, stderr=subprocess.STDOUT, cwd=where,
@@ -78,6 +78,8 @@ def run_one(out: Path, commit: str, setup: str, name: str, task: dict, rep: int,
     end = view.result_of(log)
     if not end or end.get("is_error"):
         raise RuntimeError(f"{run} did not finish, stopping: {str((end or {}).get('result', 'no result'))[:200]}")
+    if setup.startswith("lean") and (b'"hook_response"' not in log.read_bytes() or (where / ".claude/trails/error.txt").exists()):
+        raise RuntimeError(f"{run}: the trail hooks failed, so this run would not measure trails. Stopping")
     git("add", "-A", "-N", cwd=where)
     log.with_suffix(".diff").write_text(git("diff", "--", ".", ":!.claude", cwd=where) + "\n", "utf-8")
     ok, note = check(task, where, end.get("result", ""))

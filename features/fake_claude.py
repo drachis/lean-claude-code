@@ -19,11 +19,15 @@ def rules(name):
 
 def hooks(event, **data):
     said = ""
+    if plan.get("no_hooks"):
+        return said
     for name in ("settings.json", "settings.local.json"):
         for group in rules(name).get("hooks", {}).get(event, []):
             for hook in group["hooks"]:
                 said += subprocess.run(hook["command"], shell=True, input=json.dumps({"cwd": str(here), "session_id": session, **data}),
                                        capture_output=True, text=True, encoding="utf-8").stdout
+    if said or event == "Stop":
+        print(json.dumps({"type": "system", "subtype": "hook_response", "hook_event": event, "output": said}))
     return said
 
 

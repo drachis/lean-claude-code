@@ -2,8 +2,8 @@
 
 A setup that makes small, well-defined code tasks in Claude Code cheaper, and a bench to check that on your own project.
 
-On eight small tasks in one real project (a Godot game, with Sonnet), the files alone cut the estimated cost by **60%**,
-and everything together by **82%**. Every run passed its check. [Results](#results) and [limits](#limits) are below.
+On eight small tasks in one real project (a Godot game, with Sonnet), the files alone cut the estimated cost by **61%**,
+and everything together by **77%**. Every run passed its check. [Results](#results) and [limits](#limits) are below.
 
 It is a few Python scripts. [uv](https://docs.astral.sh/uv/) fetches the Python they need; there are no packages.
 
@@ -16,8 +16,7 @@ It is a few Python scripts. [uv](https://docs.astral.sh/uv/) fetches the Python 
 | Word list | About ten lines you write: what users call things, and what the code calls them | `CLAUDE.md` |
 | 5-minute cache | Writes the prompt cache at the 5-minute price, not the dearer 1-hour one | `lean.py run` |
 | Low effort | `--effort low` | `lean.py run` |
-| Trails (optional) | Hooks that remember where work went, and offer it to later requests that sound alike | `setup --trails` |
-| Short system prompt (optional) | Three sentences in place of Claude Code's own | `--short-prompt` |
+| Trails | Hooks that remember where work went, and offer it to later requests that sound alike | `.claude/settings.local.json`, yours alone |
 | Three tools (optional) | Only Bash, Read and Edit | `--three-tools` |
 
 ## Set it up
@@ -68,15 +67,16 @@ line went with four needless refactors.
 
 ```
 uv run --project PATH/TO/lean-claude-code PATH/TO/lean-claude-code/lean.py run
-uv run --project PATH/TO/lean-claude-code PATH/TO/lean-claude-code/lean.py run --short-prompt --three-tools -p "Make failed uploads retry 5 times"
+uv run --project PATH/TO/lean-claude-code PATH/TO/lean-claude-code/lean.py run --three-tools -p "Make failed uploads retry 5 times"
 ```
 
-**To undo it:** revert the commit, or remove the marked block in `CLAUDE.md` and the `deny` entries. For trails, delete
-`.claude/trails/` and the three hooks in `.claude/settings.local.json`.
+**To undo it:** revert the commit, or remove the marked block in `CLAUDE.md` and the `deny` entries. For trails, run setup
+with `--no-trails`, then delete `.claude/trails/`.
 
 ## Trails, for projects with a long history
 
-Add `--trails` to the setup command. Three hooks then run beside your sessions, and nothing is asked of the model:
+Setup turns trails on; `--no-trails` leaves them out, or turns them off again. Three hooks run beside your sessions, and
+nothing is asked of the model:
 
 - **From git:** a request is matched against the subjects of all past commits and the words in file paths, and the files
   they point to are offered as hints. It follows renames, and works from the first session.
@@ -92,7 +92,8 @@ Setup indexes the history once: about 15 seconds for the Godot engine's 47,559 c
 a second there, and only new commits are read. Off-topic requests mostly get no hints: at least two of their words have
 to point to a file.
 
-**Do they help? At finding files, yes, and more with a longer history. At cost, not that we could measure.**
+**Do they help? In replays they find files well, and better with a longer history. In live sessions we have not measured a
+gain.** They are on by default as a bet on long-lived projects.
 
 We replayed two public projects. Each of the latest commits was taken as a request, and only what came before it was
 searched. How often one of five guesses was a file the commit changed:
@@ -109,10 +110,10 @@ searched. How often one of five guesses was a file the commit changed:
 
 - **Commit subjects are an easy test,** as people who know the code write them. We chose between ways of searching partly
   on these commits, so expect somewhat less elsewhere: on older TIC-80 commits, looked at separately, it was 63%.
-- **Live, the cost was the same.** We described six TIC-80 bugs as a user would, on the project as it was before the fixes,
-  and asked which file to change (Sonnet, two sessions each). With trails and without, a question cost $0.061.
-- **Live, the answers were perhaps better.** The file named first was the one the real fix changed in 8 of 12 sessions with
-  trails and 13 of 24 without. All of that gain came from one of the six bugs, so it is a hint, not a result.
+- **Live, we saw no gain.** We described six TIC-80 bugs as a user would, on the project as it was before the fixes, and
+  asked which file to change (Sonnet, three sessions each, every copy with trails of its own). The file named first was
+  the right one in 10 of 18 sessions with trails and 10 of 18 without. A question cost $0.064 with and $0.059 without,
+  which is within the spread between runs.
 - **Not measured:** what the map gains from weeks of your own sessions, which is what it is for.
 - **Tried and left out:** links between files that import each other. They made the search slightly worse on both projects.
 
@@ -125,30 +126,32 @@ Six tasks were small edits and two were questions about the code. Figures are me
 
 | setup | passed | $ est. | input tokens | output tokens | $ against raw |
 |---|---|---|---|---|---|
-| `raw`: Claude Code as it comes, no `CLAUDE.md` | 8/8 | $0.098 | 211k | 877 | |
-| `lean`: the files only | 8/8 | $0.039 | 49k | 818 | -60% |
-| `lean@fast`: and `lean.py run` | 8/8 | $0.024 | 39k | 584 | -75% |
-| `lean@max`: and `--short-prompt --three-tools` | 8/8 | $0.018 | 25k | 408 | -82% |
+| `raw`: Claude Code as it comes, no `CLAUDE.md` | 8/8 | $0.090 | 172k | 685 | |
+| `notrails`: the files, without trails | 8/8 | $0.038 | 46k | 756 | -57% |
+| `lean`: the files and trails, as setup installs them | 8/8 | $0.035 | 43k | 682 | -61% |
+| `lean@fast`: and `lean.py run` | 8/8 | $0.025 | 45k | 628 | -72% |
+| `lean@max`: and `--three-tools` | 8/8 | $0.021 | 34k | 443 | -77% |
 
-A round just before it, with one line of the test list worded differently, gave -62%, -76% and -82%, also 32 of 32.
+Two rounds before it, without trails, gave -60% and -62% for the files and -75% and -76% with `lean.py run`, with every run
+passing. The gap between `lean` and `notrails` is too small to call with one run each.
 
 Input counts cached tokens too. MCP servers were off in every setup. With one run each, small gaps mean little. Sessions
 ran close together, so they shared warm caches; a session on its own gains less from the 5-minute cache.
 
 Earlier rounds, with a hand-tuned version of the same files on the same 8 tasks, came out alike: raw $0.102 (48 runs, 46
-passed), files $0.031 (16 of 16), everything $0.017 (16 of 16). Raw ran in earlier rounds than the others there.
+passed), files $0.031 (16 of 16). Raw ran in earlier rounds than the others there.
 
 **Is the work as good?** The checks only see whether the requested change was made, so we also looked further:
 
-- Lean sessions ran tests after 15 of their 18 edits, raw ones after 1 of 6. In the earlier rounds raw always ran them
-  and the lean setups did in 10 to 12 of 12 runs. `bench/tested.py` counts this.
-- We read the edits of the round before side by side. They matched, except on a task that added a keyboard shortcut:
+- In the last two rounds lean sessions ran tests after 35 of 42 edits, raw ones after 2 of 12. In earlier
+  rounds raw always ran them and the lean setups did in 10 to 12 of 12 runs. `bench/tested.py` counts this.
+- We read the edits of an earlier round side by side. They matched, except on a task that added a keyboard shortcut:
   raw also fixed a side effect (the key would press the last button clicked) and the lean setups did not. Over all
-  rounds raw caught it in 2 of 8 runs, and lean setups once in many more. Review the result as you would any change.
+  rounds raw caught it in 2 of 9 runs, and lean setups once in many more. Review the result as you would any change.
 - Time is not a clear gain: lean sessions spent less time in the model, but several ran tests that raw skipped.
 
 **One larger task,** a change across two systems, varied too much to give a saving: raw cost $0.20 and $0.23, the files
-alone $0.09, $0.09, $0.21 and $0.35, and everything together $0.10 and $0.15.
+alone $0.09, $0.09, $0.21 and $0.35.
 
 **Haiku 5.5** with the files and the 5-minute cache cost $0.003 a task and read 95k tokens, more than twice what Sonnet
 read. 14 of 16 runs passed; both misses set the right value and also made a refactor nobody asked for.
@@ -161,8 +164,8 @@ read. 14 of 16 runs passed; both misses set the right value and also made a refa
   these logs, so the effect on plan limits is unknown.
 - **The 5-minute cache costs more after a break.** If you leave a session idle for over 5 minutes, its context is
   written again. For slow, stop-and-start work, start `claude` normally.
-- **`--short-prompt` removes Claude Code's own instructions,** including its guidance on being careful with risky
-  commands. Use it for contained tasks in a project under git.
+- **Claude Code's own system prompt is left alone.** Replacing it saved a little more in our tests, but it drops guidance
+  on risky commands and any system prompt you have customized.
 - **The test list is a text match.** It says which tests mention a file, not which ones fully cover it.
 - **What did not help here:** a full map of the code, an index file, notes in every folder, and headers in
   every script. Ten lines of vocabulary did as well or better.
@@ -180,6 +183,8 @@ uv run bench/view.py
 The first prints a table. The second serves charts at http://127.0.0.1:8770, with every run turn by turn; the page
 loads Vega-Lite and Pico.css from a CDN.
 
+- **The setups** are `raw`, `lean`, `lean@fast` (as `lean.py run`), `lean@max` (and `--three-tools`) and `notrails` (`lean`
+  without trails). Commit the branch with `setup --no-trails`: the bench gives each copy trails of its own.
 - **It spends real usage:** tasks × setups × `--reps` sessions. Start with 3 tasks and `--reps 1`. If you reach a
   limit it stops, and the same command carries on later.
 - **Sessions run commands without asking.** They work in copies of the project, but are not sandboxed, so only use
