@@ -166,3 +166,18 @@ def beat(c, name, walk):
 
 @given('the routine "{name}" that uses the move "{move}"')
 def _(c, name, move): write(c, name, f'def play(bot):\n    bot.do("{move}")\n')
+
+
+@given("the field leads on in the north")
+def _(c): plan(c, exit=True)
+
+
+@given('the move "{name}" that walks out')
+def _(c, name):
+    f = c.root / f".game/moves/{name}.py"
+    f.parent.mkdir(parents=True)
+    f.write_text("def when(bot):\n    return True\n\n\ndef do(bot):\n    bot.walk_to((0, -350), near=20)\n", "utf-8")
+
+
+@when("the bot plays the field to its end")
+def _(c): bot(c, "--finish", "field.tscn")

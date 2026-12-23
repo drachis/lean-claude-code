@@ -139,3 +139,17 @@ Feature: A playtester that costs no tokens
     Given the routine "win" that uses the move "beat_dragon"
     When the bot plays
     Then it says "there is no move 'beat_dragon' in .game/moves/; there is none"
+
+  Scenario: A level is finished when the game itself goes on to the next
+    Given the field leads on in the north
+    And the move "go_north" that walks out
+    When the bot plays the field to its end
+    Then it says "finished: the game went on to next.tscn"
+    And the bot ends well
+
+  Scenario: A level the game does not leave is not finished
+    Given the move "go_north" that walks out
+    When the bot plays the field to its end
+    Then it says "GAP finish-field"
+    And it says "field.tscn is not finished"
+    And the bot ends badly

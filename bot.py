@@ -6,6 +6,7 @@ for what neither can do. What it then finds out is written down as a routine, so
         --roam SCENE    no routine: plays a scene as a curious player would, and tells what happened; with --write it writes each
                         find as a routine, for no tokens
         --everything    with --roam: tries every control on everything instead, as a tester would. Odd to watch, finds odd things
+        --finish SCENE  no routine: plays a scene with the moves in .game/moves/ until the game goes on to the next one
         --watch         at the speed of the game, to see what it does
 
 A routine is a file of the game's repo, .game/routines/talk_to_farmer.py:
@@ -260,6 +261,38 @@ class Bot:
             at = came[at]
         return out[::-1]
 
+    def finish(self, seconds: float = 1200, patience: float = 60) -> str:
+        """Plays the scene to its end: goes through what is said and uses whichever move fits, until the game itself goes on to another
+        scene. Returns that scene. It is a gap if the game does not go on, or if no move fits and nothing happens for a while."""
+        start, end, quiet, failed, last = self.scene, self.seconds + seconds, 0.0, {}, "no move fits"
+        gone = lambda: self.scene not in ("", start)
+        while not gone():
+            if self.seconds > end:
+                raise Gap(f"{start} is not finished: out of time after {seconds:g} s. The last trouble: {last}")
+            said = self.dismiss()
+            if gone():
+                break
+            fits = [n for n, m in self.moves.items() if failed.get(n, 0) < 3 and self.on_the_scene() and m.get("when", lambda b: False)(self)]
+            if not fits:
+                if quiet > patience or failed and quiet > 5:
+                    raise Gap(f"{start} is not finished: nothing left to try after {self.seconds:.0f} s. The last trouble: {last}. The screen says: {self.reads()}")
+                quiet = 0.0 if said else quiet + 1
+                self.wait(1)
+                continue
+            move = min(fits, key=lambda n: (int(self.moves[n].get("last", 0)), failed.get(n, 0)))
+            quiet = 0.0
+            try:
+                self.do(move)
+                self.log.append(f"  move {move}: done")
+                failed[move] = failed.get(move, 0) + 0.5        # done, and yet it still fits: not for ever
+            except Gap as e:
+                if not gone():
+                    failed[move], last = failed.get(move, 0) + 1, f"move {move}: {str(e)[:300]}"
+                    self.log.append("  " + last)
+            self.wait(0.5)
+        self.log.append(f"  finished: the game went on to {self.scene}")
+        return self.scene
+
     def on_the_scene(self) -> bool:
         return any("player" in t["groups"] or t["name"].lower() == "player" for t in self.now["things"])
 
@@ -274,6 +307,43 @@ class Bot:
             said += [t for t in before if t not in self.texts and t not in said]
             still = still + 1 if self.texts == before else 0
         return said
+
+    def face(self, target: str) -> None:
+        """Turns the player to a thing with a short step towards it."""
+        (x, y), (a, b) = self.me["at"], self.value(target, "global_position")
+        way = ("right" if a > x else "left") if abs(a - x) >= abs(b - y) else ("down" if b > y else "up")
+        self.hold({self.way(way)})
+        self.wait(0.12)
+        self.hold(set())
+        self.wait(0.1)
+
+    def use(self, target: str, action: str = "interact") -> list[str]:
+        """Goes up to a thing, faces it and uses it, from another side if it does not answer. Returns what was said."""
+        x, y = self.value(target, "global_position")
+        trouble: Gap | None = None
+        for dx, dy in ((-60, 0), (60, 0), (0, 60), (0, -60)):
+            start, before = self.scene, self.texts
+            try:
+                self.walk_to((x + dx, y + dy), near=14, seconds=40)
+            except Gap as e:
+                trouble = e
+                if self.scene != start:
+                    return []
+                if apart(self.me, {"at": [x, y]}) > 110:
+                    continue
+            self.face(target)
+            self.press(action)
+            self.wait(0.8)
+            if self.scene != start or not self.on_the_scene() or any(t not in before for t in self.texts):
+                return self.dismiss()
+            at = self.me["at"]                  # held fast: it answers without words
+            self.hold({self.way("left" if dx < 0 else "right")})
+            self.wait(0.2)
+            self.hold(set())
+            if self.me["at"] == at:
+                self.wait(2)
+                return self.dismiss()
+        raise trouble or Gap(f"{target.rpartition('/')[2]} does not answer to {action}")
 
     def talk(self, action: str = "interact", seconds: float = 30) -> list[str]:
         """Starts a talk and goes through it to its end. Returns what was said."""
@@ -573,6 +643,7 @@ def roam(bot: Bot, everything: bool = False, most: int = 12) -> None:
     if opening := bot.dismiss():
         heard |= set(opening)
         bot.log.append("  it opens with: " + "; ".join(repr(x[:160]) for x in opening[:20]))
+    bot.shot("opened.png")
     if not bot.on_the_scene():
         bot.log.append("  there is no player to walk with: " + bot.reads()[:300])
         return
@@ -649,6 +720,7 @@ def main() -> int:
     ap.add_argument("names", nargs="*")
     ap.add_argument("--accept", action="store_true", help="keep this run's pictures as what the game should look like")
     ap.add_argument("--roam", metavar="SCENE", help="play this scene as a curious player; \"\" for where the game starts")
+    ap.add_argument("--finish", action="append", metavar="SCENE", help="play this scene until the game itself goes on to the next one")
     ap.add_argument("--write", action="store_true", help="with --roam: write what it finds as routines")
     ap.add_argument("--everything", action="store_true", help="with --roam: every control on everything, as a tester")
     ap.add_argument("--watch", action="store_true", help="play at the speed of the game, to watch it")
@@ -670,6 +742,11 @@ def main() -> int:
                 f.unlink()
             print(f"  not kept, as it did not happen again: {name}" if again["gap"] else f"  written, and played again: {f.relative_to(root).as_posix()}")
         return 0
+    if a.finish:
+        with ThreadPoolExecutor(max(1, a.jobs)) as pool:
+            results = list(pool.map(lambda s: run(root, "finish-" + re.sub(r"\W+", "_", s.removesuffix(".tscn"))[-30:], Bot.finish, s, seconds=1500, watched=a.watch), a.finish))
+        print("\n".join(map(told, results)))
+        return any(r["gap"] for r in results)
     files = {f.stem: f for f in sorted((root / ".game/routines").glob("*.py"))}
     if wrong := [n for n in a.names if n not in files] or ([] if files else ["any"]):
         sys.exit(f"no routine {', '.join(wrong)} in .game/routines/; there is {', '.join(files) or 'none'}")

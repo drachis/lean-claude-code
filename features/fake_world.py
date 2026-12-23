@@ -36,7 +36,8 @@ def thing(path):
 
 
 def state():
-    return {"scene": scene[0] if scene else "res://field.tscn", "things": [thing(p) for p in at], "size": [640, 640], "paused": False,
+    here = "res://next.tscn" if plan.get("exit") and at[PLAYER][1] < -300 else scene[0] if scene else "res://field.tscn"
+    return {"scene": here, "things": [thing(p) for p in at], "size": [640, 640], "paused": False,
             "texts": [{"text": LINES[talk - 1], "screen": [300, 600], "button": False}] if talk else [],
             "controls": {"move_left": ["key Left"], "move_right": ["key Right"], "interact": ["key E"], "attack": ["key X"]}}
 
