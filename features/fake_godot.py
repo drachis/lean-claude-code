@@ -12,8 +12,12 @@ args = sys.argv[1:]
 root = Path(args[args.index("--path") + 1])
 user = Path(os.environ["APPDATA" if os.name == "nt" else "HOME" if sys.platform == "darwin" else "XDG_DATA_HOME"])
 override = root / "override.cfg"
-with open(os.environ["FAKE_GODOT"] + ".log", "a", encoding="utf-8") as f:
-    f.write(json.dumps({"args": args, "user": str(user), "override": override.read_text("utf-8") if override.exists() else ""}) + "\n")
+def note(what, row):
+    """A file for each, as two processes that add to one file on Windows can lose a line."""
+    Path(f"{os.environ['FAKE_GODOT']}.{what}.{time.time_ns()}.{os.getpid()}").write_text(json.dumps(row), "utf-8")
+
+
+note("log", {"args": args, "user": str(user), "override": override.read_text("utf-8") if override.exists() else ""})
 if "--import" in args:
     time.sleep(plan.get("wait", 0))
     (root / ".godot").mkdir(exist_ok=True)
@@ -24,8 +28,7 @@ if "--import" in args:
 
 began = time.time()
 time.sleep(plan.get("wait", 0))
-with open(os.environ["FAKE_GODOT"] + ".times", "a", encoding="utf-8") as f:
-    f.write(json.dumps([began, time.time()]) + "\n")
+note("times", [began, time.time()])
 steps, out, *scene = args[args.index("--") + 1:]
 count = user / "runs"
 runs = int(count.read_text()) + 1 if count.exists() else 1

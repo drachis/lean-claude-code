@@ -25,8 +25,10 @@ def played(c, steps, *more):
     c.report = c.done.stdout + c.done.stderr
 
 
-def calls(c):
-    return [json.loads(x) for x in (c.tmp / "godot.json.log").read_text("utf-8").splitlines()]
+def noted(c, what): return [json.loads(f.read_text("utf-8")) for f in sorted(c.tmp.glob(f"godot.json.{what}.*"))]
+
+
+def calls(c): return noted(c, "log")
 
 
 def plan(c, **more):
@@ -225,7 +227,7 @@ def _(c, names):
 
 @then("all of them were running at one time")
 def _(c):
-    times = [json.loads(x) for x in (c.tmp / "godot.json.times").read_text("utf-8").splitlines()]
+    times = noted(c, "times")
     assert len(times) == len(c.saves) and max(a for a, _ in times) < min(b for _, b in times), times
 
 
