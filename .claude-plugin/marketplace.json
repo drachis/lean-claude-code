@@ -1,0 +1,13 @@
+{
+  "name": "lean-claude-code",
+  "owner": {
+    "name": "drachis"
+  },
+  "plugins": [
+    {
+      "name": "lean",
+      "source": "./",
+      "description": "The game as its players know it, for Claude Code sessions"
+    }
+  ]
+}

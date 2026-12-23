@@ -96,7 +96,7 @@ def write_rules(path: Path, rules: dict) -> None:
 
 def without_trails(rules: dict) -> dict:
     """The settings without the trail hooks, and without what that leaves empty."""
-    hooks = {event: [g for g in groups if "trails/trails.py" not in json.dumps(g)] for event, groups in rules.get("hooks", {}).items()}
+    hooks = {event: [g for g in groups if "trails.py" not in json.dumps(g)] for event, groups in rules.get("hooks", {}).items()}
     rest = {k: v for k, v in rules.items() if k != "hooks"}
     return {**rest, **({"hooks": kept} if (kept := {e: g for e, g in hooks.items() if g}) else {})}
 
@@ -107,20 +107,26 @@ def install_trails(root: Path) -> None:
     import trails
     folder = root / ".claude" / "trails"
     folder.mkdir(parents=True, exist_ok=True)
-    (folder / "trails.py").write_text(Path(trails.__file__).read_text("utf-8"), "utf-8", newline="\n")
+    (folder / "trails.py").unlink(missing_ok=True)      # earlier versions put a copy of the program there
     (folder / ".gitignore").write_text("# The map holds words from your requests, so only the settings go in git.\n*\n"
                                        "!.gitignore\n!config.json\n", "utf-8", newline="\n")
     if not (folder / "config.json").exists():
         commits = subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=root, capture_output=True, text=True).stdout
         write_rules(folder / "config.json", {**trails.DEFAULTS, "cap_lines": 200 if int(commits or 0) > 1000 else 40})
-    python, code = Path(sys.executable).as_posix(), (folder / "trails.py").as_posix()   # not resolved: a venv's is a link
-    tried = subprocess.run([python, "-I", code, "check"], input="{}", capture_output=True, text=True)
+    python, code = Path(sys.executable).as_posix(), Path(trails.__file__).as_posix()   # not resolved: a venv's is a link
+    tried = subprocess.run([python, "-I", code, "check"], input=json.dumps({"cwd": str(root)}), capture_output=True, text=True,
+                           env={k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"})
     if not tried.stdout.startswith("trails: ok"):       # in a session a failing hook would go unseen
         sys.exit(f"The trail hooks do not run, so they were not installed:\n{(tried.stderr or tried.stdout)[-600:]}")
     print(tried.stdout.strip())
 
     local = root / ".claude" / "settings.local.json"
     rules = without_trails(read_rules(local))
+    if has_plugin(root):
+        if local.exists():
+            write_rules(local, rules)
+        print("Trails: the lean plugin runs the hooks")
+        return
     for event, mode, tools in (("UserPromptSubmit", "prompt", None), ("Stop", "stop", None),
                                ("PostToolUse", "tool", "Read|Edit|MultiEdit|Write|Grep|Glob|Bash|mcp__.*")):
         groups = rules.setdefault("hooks", {}).setdefault(event, [])
@@ -134,6 +140,15 @@ def install_trails(root: Path) -> None:
         exclude.parent.mkdir(exist_ok=True)
         with exclude.open("a", encoding="utf-8") as f:
             f.write("\n.claude/settings.local.json\n")
+
+
+def has_plugin(root: Path) -> bool:
+    """Whether the lean plugin is on here: for the person, the project, or the person in this project. The last word counts."""
+    on = False
+    for f in (Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json",
+              root / ".claude/settings.json", root / ".claude/settings.local.json"):
+        on = next((v for k, v in read_rules(f).get("enabledPlugins", {}).items() if k.startswith("lean@")), on)
+    return bool(on)
 
 
 def has_mcp(root: Path) -> bool:

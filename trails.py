@@ -1,6 +1,7 @@
 """Trails: where earlier work on a project went, offered to later requests that sound like it.
 
-`lean.py setup --trails` copies this file to .claude/trails/ and has Claude Code run it. The model is asked for nothing.
+Claude Code runs it from hooks, those of the plugin or those `lean.py setup` writes. It does nothing in a project that has no
+.claude/trails/ folder, which setup makes. The model is asked for nothing.
 
     prompt  a request comes in: prints places that similar requests, and similar commits, went to
     tool    a file is read, searched or edited: notes it
@@ -25,7 +26,7 @@ from collections import Counter, defaultdict
 from datetime import date
 from pathlib import Path
 
-HERE = Path(__file__).resolve().parent      # .claude/trails, once installed
+HERE = Path()       # the project's .claude/trails, which holds the data; this program stays where it was installed
 DEFAULTS = {"cap_lines": 40, "half_life_days": 60, "offer_trails": 5, "offer_files": 5}
 STOP = set("the a an and or of to in on at for with when what which where how does do is it its this that be make made "
            "change changes changed add added adds fix fixed fixes update updated remove removed answer file files function "
@@ -58,7 +59,7 @@ def path_words(path: str) -> set[str]:
 
 def own(path: str) -> bool:
     """Files of this setup, not of the project's work."""
-    return path.startswith(".claude/") or path == "CLAUDE.md"
+    return path.startswith((".claude/", ".game/")) or path == "CLAUDE.md"
 
 
 # ---- the map -------------------------------------------------------------------------------------------------------
@@ -310,7 +311,7 @@ def finish(s: dict, answer: str, root: Path, cwd: str, cfg: dict) -> None:
         new = HERE / "MAP.new"
         new.write_text(write_map(fold(rows, s["request"], places, date.today().isoformat(), cfg)), "utf-8", newline="\n")
         new.replace(m)
-        if (root / "game.toml").exists():       # for game.py --retro: the last tasks, what was asked and where it ended up
+        if (root / ".game").is_dir():           # for game.py --retro: the last tasks, what was asked and where it ended up
             t = HERE / "tasks.json"
             kept = json.loads(t.read_text("utf-8")) if t.exists() else []
             t.write_text(json.dumps((kept + [{"request": s["request"], "places": places}])[-TASKS:], ensure_ascii=False, indent=1), "utf-8")
@@ -319,10 +320,15 @@ def finish(s: dict, answer: str, root: Path, cwd: str, cfg: dict) -> None:
 
 
 def main() -> None:
+    global HERE
     sys.stdin.reconfigure(encoding="utf-8")
     sys.stdout.reconfigure(encoding="utf-8")
-    mode, event, root, cfg = sys.argv[1], json.loads(sys.stdin.read() or "{}"), HERE.parents[1], config()
-    HERE.mkdir(parents=True, exist_ok=True)
+    mode, event = sys.argv[1], json.loads(sys.stdin.read() or "{}")
+    root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or event["cwd"])
+    if not (root / ".claude/trails").is_dir():     # the folder and not a file in it: a branch without the settings keeps the memory
+        return
+    HERE = root / ".claude" / "trails"
+    cfg = config()
     session = HERE / f"session-{re.sub(r'[^A-Za-z0-9-]', '', str(event.get('session_id', '')))}.json"
     if mode == "check":
         print(f"trails: ok, {len(search(root).commits)} commits to search")
@@ -347,5 +353,5 @@ if __name__ == "__main__":
     try:
         main()
     except Exception as e:      # a hook must never stop the session: leave a note instead
-        HERE.mkdir(parents=True, exist_ok=True)
-        (HERE / "error.txt").write_text(repr(e), "utf-8")
+        if HERE != Path():
+            (HERE / "error.txt").write_text(repr(e), "utf-8")

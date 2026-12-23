@@ -11,7 +11,7 @@ Three tools:
 It works beside an engine's own MCP server, not in place of it. That one runs and inspects the editor; this one says how the
 project fits together. Scenes are described by the names engine tools take: the scene's path, node paths, types and scripts.
 
-If the project has a game.toml, the game's own things and actions are tools too: see game.py.
+If the project has a .game/ folder, the game's own things and actions are tools too: see game.py.
 
 Everything is read from the files as they are now, so there is no map to keep up to date. It knows functions, classes and
 constants in common languages, the values in JSON, INI, TOML and Godot files, and Godot's signals and scenes. The links are
@@ -394,7 +394,7 @@ class Project:
         return "\n".join(out)
 
     def task_page(self, ask: str) -> str:
-        best = [b for b in self.index.matches(ask) if b[0] != game.NAME]      # it says where things are, it is not the place
+        best = self.index.matches(ask)
         if not best:
             return f"Nothing in the project matches {ask!r}. Try the code's own word for it, or about(\"\") for the folders."
         out = []
@@ -508,12 +508,10 @@ TOOLS = [
 
 def tools(project: Project) -> list[dict]:
     """The project tools, and the game's own if it declares any."""
-    if not (project.root / game.NAME).exists():
-        return TOOLS + [tool("things", f"What this game is made of, as its players know it. There is no {game.NAME} yet: call this once you have written one.", [], kind={"type": "string"}, name={"type": "string"})]
-    try:
-        return TOOLS + [t for t in game.Game(project).tools() if t["name"] not in {"about", "look", "change"}]
-    except game.Mistake:        # still there, to say what is wrong
-        return TOOLS + [tool("things", f"What this game is made of. {game.NAME} has a mistake in it: call this to see it.", [])]
+    if not game.exists(project.root):
+        return TOOLS + [tool("things", f"What this game is made of, as its players know it. {game.NAME}/ says nothing yet: call this once you have "
+                             "written something there.", [], kind={"type": "string"}, name={"type": "string"})]
+    return TOOLS + [t for t in game.Game(project).tools() if t["name"] not in {"about", "look", "change"}]
 
 
 def of_the_game(project: Project, name: str, args: dict) -> str:
@@ -534,22 +532,19 @@ def call(project: Project, name: str, args: dict) -> dict:
         if name == "about":
             ask = str(args.get("ask", ""))
             text = project.about(ask)
-            if (project.root / game.NAME).exists():
-                try:
-                    g = game.Game(project)
-                    heard = g.heard(ask)
-                    # a moment says where it lives, so the code that merely shares its words would only be noise
-                    text = f"{heard}\nFor other code, ask about a file, function or constant by name." if heard.partition(":")[0] in g.moments \
-                        else "\n".join(filter(None, [heard, text]))
-                except game.Mistake as e:
-                    text = f"({e})\n{text}"
+            if game.exists(project.root):
+                g = game.Game(project)
+                heard = g.heard(ask)
+                # a moment says where it lives, so the code that merely shares its words would only be noise
+                text = f"{heard}\nFor other code, ask about a file, function or constant by name." if heard.partition(":")[0] in g.moments \
+                    else "\n".join(filter(None, [heard, text]))
         elif name == "look":
             text = project.look(args.get("places") or [], args.get("find") or "")
         elif name == "change":
             text = project.change(args.get("edits") or [])
-        elif name == "things" and not (project.root / game.NAME).exists():
-            raise Refused(f"there is no {game.NAME} yet: the explore prompt has a session play the game and write one, or see game.py for its form")
-        elif (project.root / game.NAME).exists():
+        elif name == "things" and not game.exists(project.root):
+            raise Refused(f"{game.NAME}/ says nothing yet: the explore skill has a session play the game and write it")
+        elif game.exists(project.root):
             text = of_the_game(project, name, args)
         else:
             raise Refused(f"no tool {name!r}")
@@ -580,9 +575,10 @@ def serve(project: Project) -> None:
                                 "functions and values to go to, how they connect and their tests. Then look() reads several places at "
                                 "once, and change() makes all the edits and runs the right tests, which saves many single steps."}
         elif ask == "prompts/list":
-            answer["result"] = {"prompts": [{"name": "explore", "description": "Play the game as a new player would, and write down what players go through in game.toml"}]}
+            answer["result"] = {"prompts": [] if os.environ.get("CLAUDE_PLUGIN_ROOT") else [{      # the plugin has it as a skill
+                "name": "explore", "description": "Play the game as a new player would, and write down what players go through in .game/"}]}
         elif ask == "prompts/get" and params.get("name") == "explore":
-            answer["result"] = {"messages": [{"role": "user", "content": {"type": "text", "text": game.EXPLORE}}]}
+            answer["result"] = {"messages": [{"role": "user", "content": {"type": "text", "text": game.explore()}}]}
         elif ask == "tools/list":
             answer["result"] = {"tools": tools(project)}
         elif ask == "tools/call":

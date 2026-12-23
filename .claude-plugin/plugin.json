@@ -1,0 +1,78 @@
+{
+  "name": "lean",
+  "version": "0.2.0",
+  "description": "Gives sessions the game as its players know it, from the .game/ folder in the game's repo, next to the engine's own MCP server",
+  "repository": "https://github.com/drachis/lean-claude-code",
+  "mcpServers": {
+    "game": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--no-project",
+        "--python",
+        "3.12",
+        "${CLAUDE_PLUGIN_ROOT}/parts.py"
+      ]
+    }
+  },
+  "hooks": {
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv",
+            "args": [
+              "run",
+              "--no-project",
+              "--python",
+              "3.12",
+              "${CLAUDE_PLUGIN_ROOT}/trails.py",
+              "prompt"
+            ],
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "Read|Edit|MultiEdit|Write|Grep|Glob|Bash|mcp__.*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv",
+            "args": [
+              "run",
+              "--no-project",
+              "--python",
+              "3.12",
+              "${CLAUDE_PLUGIN_ROOT}/trails.py",
+              "tool"
+            ],
+            "timeout": 30
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "uv",
+            "args": [
+              "run",
+              "--no-project",
+              "--python",
+              "3.12",
+              "${CLAUDE_PLUGIN_ROOT}/trails.py",
+              "stop"
+            ],
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -1,10 +1,10 @@
 Feature: The game as software with an MCP of its own
-  A game.toml in the project says what the game is made of and what it can do. Those become tools, in the game's own words.
+  The .game/ folder in the game's repo says what the game is made of and what it can do. Those become tools, in the game's own words.
   The engine's MCP server stays what it is: this one knows the game, that one knows the editor.
 
   Background:
     Given a small game with two systems, a level file and a scene
-    And its game.toml declares levels, enemies, timings and the action "play_level"
+    And its .game folder declares levels, enemies, timings and the action "play_level"
 
   Scenario: What the game is made of
     When the session asks for things
@@ -54,7 +54,7 @@ Feature: The game as software with an MCP of its own
     Given door_opens is said to be tuned by "constant:fade.length"
     When the session asks for things
     Then it is told "moment door_opens"
-    And it is told "To correct in game.toml:"
+    And it is told "To correct:"
     And it is told "NO KIND OF THING 'constant'"
 
   Scenario: The things of one kind
@@ -106,7 +106,7 @@ Feature: The game as software with an MCP of its own
       | enemy  | goblin | health | "lots" | is a number             |
       | enemy  | goblin | armour | 2      | health, speed           |
       | enemy  | dragon | health | 2      | goblin, ogre            |
-      | weapon | sword  | damage | 2      | level, enemy, timing    |
+      | weapon | sword  | damage | 2      | enemy, level, timing    |
 
   Scenario: The game's own action is a tool
     When the session calls "play_level" with level "one"
@@ -128,20 +128,22 @@ Feature: The game as software with an MCP of its own
     And the session calls "play_level" with level "two"
     Then it is told "playing two"
 
-  Scenario: A mistake in game.toml is said, and the other tools go on
-    Given game.toml has a mistake in it
+  Scenario: A mistake in one file is said, and the rest goes on
+    Given ".game/things/enemy.toml" has a mistake in it
     When the session asks for things
-    Then it is refused with "game.toml"
+    Then it is told ".game/things/enemy.toml: it needs files, and each as one of file, entry, value"
+    And it is told "moment door_opens"
+    And it is told "level (1)"
     And the session can still ask about "open_door"
 
-  Scenario: Without game.toml there are only the project tools
-    Given the game has no game.toml
+  Scenario: Without a .game folder there are only the project tools
+    Given the game has no .game folder
     Then the tools are "about, look, change, things"
     When the session asks for things
-    Then it is refused with "there is no game.toml yet"
+    Then it is refused with ".game/ says nothing yet"
 
-  Scenario: A first game.toml is drafted from the project
-    Given the game has no game.toml
+  Scenario: A first description is drafted from the project
+    Given the game has no .game folder
     When I ask for a draft
     Then the draft has the kinds "enemies, timing" and is valid
 
@@ -155,11 +157,11 @@ Feature: The game as software with an MCP of its own
       | players miss the gate                  | core/door.gd:open_door   |
       | a sparkle there would help             | core/door.gd:open_door   |
     When I run the retro
-    Then it proposes "also + 'gate', from 2 tasks"
+    Then it proposes "also 'gate', from 2 tasks"
     And it does not propose "sparkle"
-    And game.toml has not changed
+    And the .game folder has not changed
     When I run the retro and apply it
-    Then game.toml differs only in the line starting "also"
+    Then only ".game/words.txt" in the .game folder has changed
     And asking about "gate" now leads to "door_opens"
 
   Scenario: Tasks that a moment led astray add the place they ended up in
@@ -183,3 +185,52 @@ Feature: The game as software with an MCP of its own
     When it uses the engine tool "mcp__godot__save_scene" on "res://core/room.tscn"
     And the session ends
     Then the map leads from "portal" to "core/room.tscn"
+
+  Scenario: The game's repo holds the game's own words, and none of the tooling
+    When I set the project up with trails and the retro has been applied
+    Then no program was added to the game's repo
+    And git shows only settings, notes and the .game folder
+
+  Scenario: Two people add different moments
+    When one person adds the moment "secret_room" and another adds the moment "game_over"
+    Then the branches merge without a conflict
+    And the session is told of the moments "door_opens, secret_room, game_over"
+
+  Scenario: Two people add words for the same moment
+    When one person teaches "door_opens" the word "gate" and another the word "hatch"
+    Then the branches merge without a conflict
+    And asking about "gate" now leads to "door_opens"
+    And asking about "hatch" now leads to "door_opens"
+
+  Scenario: Two people add places to different moments
+    Given the moment "secret_room" is there for both
+    When one person adds a place to "door_opens" and another adds a place to "secret_room"
+    Then the branches merge without a conflict
+
+  Scenario: Two people describe the same moment differently
+    When one person says of "door_opens" "It creaks" and another says "It slides"
+    Then git asks a person to choose
+    And until then the session is told ".game/moments/door_opens.toml: a merge was not finished here"
+
+  Scenario: A build server can check the description
+    When the check runs
+    Then the description is right
+    Given the function "open_door" is renamed to "slide_door"
+    When the check runs
+    Then the check fails with ".game/moments/door_opens.toml: lives in core/door.gd:open_door: NOT THERE ANY MORE"
+
+  Scenario Outline: The plugin's hooks keep quiet where trails were not asked for
+    When the plugin's "<hook>" hook runs
+    Then it says nothing and leaves nothing in the project
+
+    Examples:
+      | hook   |
+      | prompt |
+      | tool   |
+      | stop   |
+
+  Scenario: With the plugin on, setup adds no hooks of its own
+    Given the project turns the lean plugin on
+    When I set the project up with trails
+    Then there are no hooks in the project's settings
+    And the plugin's "prompt" hook makes the project's trails

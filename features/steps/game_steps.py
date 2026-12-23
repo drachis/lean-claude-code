@@ -1,10 +1,12 @@
 import json
+import re
+import shutil
 import subprocess
 import sys
 
 from behave import given, then, when
 from parts_steps import talk, use
-from steps import ROOT, commit, hook, put, sh, snapshot, the_map
+from steps import ROOT, commit, git, hook, put, rules, sh, snapshot, the_map
 
 TOML = """[moments.door_opens]
 says = "The door slides open and the way on lights up"
@@ -34,25 +36,35 @@ next = "look at it with the engine's run_project"
 """
 
 
-@given('its game.toml declares levels, enemies, timings and the action "play_level"')
+def lay(c, text):
+    """Writes a description as .game/ has it: each [part.name] is a file."""
+    for part, name, body in re.findall(r"^\[(\w+)\.(\w+)\]\n(.*?)(?=^\[|\Z)", text, re.S | re.M):
+        put(c, f".game/{part}/{name}.toml", body.strip() + "\n")
+
+
+def folder(c):
+    return {p: b for p, b in snapshot(c).items() if p.startswith(".game/")}
+
+
+@given('its .game folder declares levels, enemies, timings and the action "play_level"')
 def _(c):
     put(c, "data/enemies.json", '{\n  "goblin": {"health": 3, "speed": 1.5},\n  "ogre": {"health": 9, "speed": 0.5}\n}\n')
     put(c, "data/timing.cfg", "[fade]\nlength=0.25\nhold=1.0\n")
     put(c, "core/spawner.gd", 'extends Node\n\nfunc spawn_all():\n\treturn load("res://data/enemies.json")\n')
     put(c, "tests/test_spawner.gd", 'var spawner = load("res://core/spawner.gd")\nvar data = "data/enemies.json"\n')
     put(c, "tests/play.py", "import sys\nprint('playing', *sys.argv[1:])\n")
-    put(c, "game.toml", TOML)
+    lay(c, TOML)
     commit(c, "The game as software")
     c.env["PLAYER"] = sys.executable
     c.before = snapshot(c)
 
 
-@given("game.toml has a mistake in it")
-def _(c): put(c, "game.toml", TOML.replace('each = "entry"', 'each = "monster"'))
+@given('".game/things/enemy.toml" has a mistake in it')
+def _(c): lay(c, TOML.replace('each = "entry"', 'each = "monster"'))
 
 
-@given("the game has no game.toml")
-def _(c): (c.root / "game.toml").unlink()
+@given("the game has no .game folder")
+def _(c): shutil.rmtree(c.root / ".game")
 
 
 @when("the session asks for things")
@@ -105,7 +117,6 @@ def _(c): c.done = sh(c, sys.executable, ROOT / "game.py", c.root)
 
 @then('the draft has the kinds "{kinds}" and is valid')
 def _(c, kinds):
-    put(c, "game.toml", c.done.stdout)
     use(c, "things")
     assert not c.refused and all(f"{k} (" in c.told for k in kinds.split(", ")), (c.told, c.done)
 
@@ -146,13 +157,13 @@ def _(c, old, new): put(c, "core/door.gd", (c.root / "core/door.gd").read_text("
 @given('the game has worlds with stages inside, declared as "{kind}" under "{under}"')
 def _(c, kind, under):
     put(c, "data/worlds.json", '{"worlds": [\n  {"stages": [{"name": "Meadow", "coins": 1}]},\n  {"stages": [{"name": "Cellar", "coins": 2}]}\n]}\n')
-    put(c, "game.toml", TOML + f'\n[things.{kind}]\nsays = "A stage"\nfiles = "data/worlds.json"\neach = "entry"\nunder = "{under}"\n')
+    lay(c, TOML + f'\n[things.{kind}]\nsays = "A stage"\nfiles = "data/worlds.json"\neach = "entry"\nunder = "{under}"\n')
 
 
 @given('the game has "{path}" with the numbers of its "{kind}" things')
 def _(c, path, kind):
     put(c, path, "-- title: a cart\nlocal LIVES = 3   -- boats you can lose\nNIGHT = 60 * 75\nBOATS = (180, 80)  -- frames between boats\nfunction TIC()\n  local x = 3\nend\n")
-    put(c, "game.toml", TOML + f'\n[things.{kind}]\nsays = "A rule"\nfiles = "{path}"\neach = "value"\n')
+    lay(c, TOML + f'\n[things.{kind}]\nsays = "A rule"\nfiles = "{path}"\neach = "value"\n')
 
 
 @then('"{path}" still says "{text}"')
@@ -175,7 +186,7 @@ def _(c):
         path, _, name = row["ended up in"].partition(":")
         hook(c, "tool", tool_name="Read", tool_input={"file_path": str(c.root / path)}, tool_response="")
         hook(c, "stop", last_assistant_message=f"Changed {name} in {path}:{name}." if name else f"Changed {path}.")
-    c.toml = (c.root / "game.toml").read_text("utf-8")
+    c.described = folder(c)
 
 
 @when("I run the retro")
@@ -194,15 +205,15 @@ def _(c, text): assert text in c.done.stdout, (c.done, (c.root / ".claude/trails
 def _(c, text): assert text not in c.done.stdout, c.done
 
 
-@then("game.toml has not changed")
-def _(c): assert (c.root / "game.toml").read_text("utf-8") == c.toml
+@then("the .game folder has not changed")
+def _(c): assert folder(c) == c.described
 
 
-@then('game.toml differs only in the line starting "{start}"')
-def _(c, start):
-    now = (c.root / "game.toml").read_text("utf-8").splitlines()
-    changed = [b for a, b in zip(c.toml.splitlines(), now, strict=True) if a != b]
-    assert len(changed) == 1 and changed[0].startswith(start), changed
+@then('only "{path}" in the .game folder has changed')
+def _(c, path):
+    now = folder(c)
+    assert {p for p in now if now[p] != c.described.get(p)} - {".game/.gitattributes"} == {path}, now.keys()
+    assert c.described.keys() <= now.keys()
 
 
 @then('asking about "{ask}" now leads to "{moment}"')
@@ -212,4 +223,142 @@ def _(c, ask, moment):
 
 
 @given('door_opens is said to be tuned by "{value}"')
-def _(c, value): put(c, "game.toml", TOML.replace("timing:fade.*", value))
+def _(c, value): lay(c, TOML.replace("timing:fade.*", value))
+
+
+@when("I set the project up with trails and the retro has been applied")
+def _(c):
+    assert sh(c, sys.executable, ROOT / "lean.py", "setup", c.root, "--test-command", "x {tests}").returncode == 0
+    hook(c, "prompt", prompt="the gate is slow")
+    hook(c, "stop", last_assistant_message="Done.")
+    assert sh(c, sys.executable, ROOT / "game.py", c.root, "--retro", "--apply").returncode == 0
+
+
+@then("no program was added to the game's repo")
+def _(c):
+    new = snapshot(c).keys() - c.before.keys()
+    assert new and not [p for p in new if p.endswith((".py", ".js", ".sh", ".exe"))], new
+
+
+@then("git shows only settings, notes and the .game folder")
+def _(c):
+    seen = [row[3:] for row in git(c, "status", "--porcelain", "-uall").splitlines()]
+    assert all(p.startswith((".game/", ".claude/")) or p == "CLAUDE.md" for p in seen), seen
+    assert {p for p in seen if p.startswith(".claude/")} <= {".claude/settings.json", ".claude/trails/.gitignore", ".claude/trails/config.json"}, seen
+
+
+def two_people(c, one, other):
+    """Each on a branch of their own from the same commit; then the second merges the first's work."""
+    import game
+    game.write(c.root, {})
+    commit(c, "Both start here")
+    for name, work in (("one", one), ("other", other)):
+        git(c, "checkout", "-q", "-b", name, "main")
+        work()
+        commit(c, name)
+    c.done = sh(c, "git", "-c", "user.name=t", "-c", "user.email=t@example.invalid", "merge", "one", "-m", "Together")
+
+
+def moment(says): return f'says = "{says}"\nwhere = ["core/door.gd:open_door"]\n'
+
+
+def retro_with(c, *tasks):
+    import game
+    import parts
+    texts, why = game.retro(parts.Project(c.root).refresh(), [{"request": r, "places": [p]} for r, p in tasks])
+    assert texts, why
+    game.write(c.root, texts)
+
+
+@when('one person adds the moment "{a}" and another adds the moment "{b}"')
+def _(c, a, b): two_people(c, lambda: put(c, f".game/moments/{a}.toml", moment(a)), lambda: put(c, f".game/moments/{b}.toml", moment(b)))
+
+
+@when('one person teaches "{name}" the word "{a}" and another the word "{b}"')
+def _(c, name, a, b):
+    teach = lambda w: lambda: retro_with(c, (f"the {w} is slow", "core/door.gd:open_door"), (f"players miss that {w}", "core/door.gd:open_door"))
+    two_people(c, teach(a), teach(b))
+
+
+@given('the moment "{name}" is there for both')
+def _(c, name): put(c, f".game/moments/{name}.toml", 'says = "A wall gives way to treasure"\nwhere = ["core/hud.gd"]\n')
+
+
+@when('one person adds a place to "{a}" and another adds a place to "{b}"')
+def _(c, a, b):
+    two_people(c, lambda: retro_with(c, ("the exit is dark", "core/key.gd"), ("a brighter exit", "core/key.gd")),
+               lambda: retro_with(c, ("treasure behind the wall", "core/key.gd"), ("the wall hides treasure badly", "core/key.gd")))
+
+
+@when('one person says of "{name}" "{a}" and another says "{b}"')
+def _(c, name, a, b): two_people(c, lambda: put(c, f".game/moments/{name}.toml", moment(a)), lambda: put(c, f".game/moments/{name}.toml", moment(b)))
+
+
+@then("the branches merge without a conflict")
+def _(c): assert c.done.returncode == 0, c.done
+
+
+@then("git asks a person to choose")
+def _(c): assert c.done.returncode == 1 and "CONFLICT" in c.done.stdout, c.done
+
+
+@then('the session is told of the moments "{names}"')
+def _(c, names):
+    use(c, "things")
+    assert all(f"moment {n}:" in c.told for n in names.split(", ")), c.told
+
+
+@then('until then the session is told "{text}"')
+def _(c, text):
+    use(c, "things")
+    assert text in c.told and not c.refused, c.told
+
+
+@when("the check runs")
+def _(c): c.done = sh(c, sys.executable, ROOT / "game.py", c.root, "--check")
+
+
+@then("the description is right")
+def _(c): assert c.done.returncode == 0, c.done
+
+
+@then('the check fails with "{text}"')
+def _(c, text): assert c.done.returncode == 1 and text in c.done.stdout, c.done
+
+
+def plugin_hook(c, mode):
+    """Runs the plugin's own hook as its plugin.json has it, with this Python in place of the one uv would fetch."""
+    event = {"prompt": "UserPromptSubmit", "tool": "PostToolUse", "stop": "Stop"}[mode]
+    h = json.loads((ROOT / ".claude-plugin/plugin.json").read_text("utf-8"))["hooks"][event][0]["hooks"][0]
+    args = [a.replace("${CLAUDE_PLUGIN_ROOT}", ROOT.as_posix()) for a in h["args"]]
+    assert h["command"] == "uv" and args[:4] == ["run", "--no-project", "--python", "3.12"]
+    return subprocess.run([sys.executable, *args[4:]], cwd=c.root, capture_output=True, text=True, encoding="utf-8",
+                          env={**c.env, "CLAUDE_PROJECT_DIR": str(c.root)}, input=json.dumps({"cwd": str(c.root), "session_id": "p", "prompt": "Open the door faster"}))
+
+
+@when('the plugin\'s "{mode}" hook runs')
+def _(c, mode): c.before, c.done = snapshot(c), plugin_hook(c, mode)
+
+
+@then("it says nothing and leaves nothing in the project")
+def _(c): assert (c.done.returncode, c.done.stdout, c.done.stderr) == (0, "", "") and snapshot(c) == c.before, c.done
+
+
+@given("the project turns the lean plugin on")
+def _(c): put(c, ".claude/settings.json", json.dumps({"enabledPlugins": {"lean@lean-claude-code": True}}))
+
+
+@when("I set the project up with trails")
+def _(c): c.done = sh(c, sys.executable, ROOT / "lean.py", "setup", c.root, "--test-command", "x {tests}")
+
+
+@then("there are no hooks in the project's settings")
+def _(c):
+    assert c.done.returncode == 0, c.done
+    assert "hooks" not in rules(c) and not (c.root / ".claude/settings.local.json").exists()
+
+
+@then('the plugin\'s "{mode}" hook makes the project\'s trails')
+def _(c, mode):
+    done = plugin_hook(c, mode)
+    assert done.returncode == 0 and list((c.root / ".claude/trails").glob("session-*.json")), done
