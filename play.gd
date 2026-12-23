@@ -1,6 +1,6 @@
 extends SceneTree
 ## The Godot side of play.py, run from outside the game: godot --path GAME --script play.gd -- steps.json FOLDER
-## The autoloads are loaded as in a normal start; this changes to the main scene and does the steps.
+## The autoloads and the scene are loaded in the order of a normal start; then this does the steps.
 
 const PICTURES := 6
 const HEIGHT := 720
@@ -17,9 +17,15 @@ func _initialize() -> void:
 	_todo = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
 	_out = args[1]
 	var main := args[2] if args.size() > 2 else str(ProjectSettings.get_setting("application/run/main_scene", ""))
-	if main == "" or change_scene_to_file(main) != OK:
-		print("PLAY problem: the main scene could not be loaded: '%s'" % main)
+	var scene: PackedScene = load(main) if main != "" else null
+	if scene == null:
+		print("PLAY problem: the scene could not be loaded: '%s'" % main)
 		quit(1)
+		return
+	# as in a normal start: the scene is there before the autoloads are ready, and some look at it to know how the game began
+	var node := scene.instantiate()
+	root.add_child(node)
+	current_scene = node
 
 func _process(_delta: float) -> bool:
 	var now := Time.get_ticks_msec() / 1000.0

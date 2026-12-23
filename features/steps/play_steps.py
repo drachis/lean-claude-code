@@ -299,3 +299,27 @@ def _(c, path):
 
 @when('the game is played from the scene "{path}"')
 def _(c, path): played(c, "1 look", "--scene", path)
+
+
+@given("a project whose autoload says what it finds when it is ready")
+def _(c):
+    shutil.rmtree(c.root)
+    c.root.mkdir()
+    for name, text in {
+        "project.godot": 'config_version=5\n[application]\nconfig/name="order"\nrun/main_scene="res://main.tscn"\n[autoload]\nWatch="*res://watch.gd"\n',
+        "main.tscn": '[gd_scene format=3]\n[node name="Main" type="Node2D"]\n',
+        "watch.gd": "extends Node\nfunc _ready():\n\tvar s = get_tree().current_scene\n\t"
+                    "printerr('ERROR: found ', s.name if s else 'nothing', ' among ', get_tree().root.get_child_count())\n"}.items():
+        (c.root / name).write_text(text, "utf-8")
+    c.env["GODOT"] = c.real_godot
+
+
+@when("Godot starts it as a player would, and the tool plays it")
+def _(c):
+    played(c, "0.5 look")
+    normal = sh(c, c.real_godot, "--headless", "--path", c.root, "--quit-after", "3")
+    c.found = [next((r.strip().split(" at:")[0] for r in said.splitlines() if "found" in r), said) for said in (normal.stdout + normal.stderr, c.report)]
+
+
+@then("the autoload found the same both times")
+def _(c): assert c.found[0] == c.found[1] and "found Main" in c.found[0], c.found

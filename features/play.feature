@@ -155,3 +155,9 @@ Feature: A session plays a Godot game: it presses things and sees pictures
     And the play report does not mention "ended before"
     And 2 pictures come back, each a different JPEG under 150 KB
     And nothing but what Godot writes was added to the game folder
+
+  @godot
+  Scenario: The game wakes up in the order of a normal start
+    Given a project whose autoload says what it finds when it is ready
+    When Godot starts it as a player would, and the tool plays it
+    Then the autoload found the same both times
