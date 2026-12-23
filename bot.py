@@ -554,11 +554,12 @@ def run(root: Path, name: str, do, scene: str = "", seconds: int = 120, save: st
         (folder / "hold.json").write_text(json.dumps(hold), "utf-8")
     out = {"name": name, "gap": "", "changes": [], "folder": folder, "played": 0.0, "log": [], "engine": []}
     begun = time.time()
+    first = before(root, scene) if scene else []
     with play.ready(root, not save, seconds, save or f"bot-{name}"[:40], "", scene) as (exe, user, _, _, scene), socket.create_server(("127.0.0.1", 0)) as wait:
         wait.settimeout(40)
         with (folder / "game.log").open("wb") as log:
             p = subprocess.Popen([exe, "--path", str(root), "--windowed", "--position", "80,80" if watched else "-20000,-20000", "--audio-driver", "Dummy", "--fixed-fps", str(FPS),
-                                  "--disable-vsync", "--script", str(SCRIPT), "--", str(wait.getsockname()[1]), str(folder), *(["res://" + scene] if scene else [])],
+                                  "--disable-vsync", "--script", str(SCRIPT), "--", str(wait.getsockname()[1]), str(folder), *(["res://" + (first or [scene])[0]] if scene else [])],
                                  stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=play.apart(user), start_new_session=play.os.name != "nt")
             bot = None
             try:
@@ -569,6 +570,7 @@ def run(root: Path, name: str, do, scene: str = "", seconds: int = 120, save: st
                     try:
                         bot.root = root
                         bot.moves = {f.stem: routine(f, "do") for f in sorted((root / ".game/moves").glob("*.py"))}
+                        learn_first(bot, root, first, scene)
                         do(bot)
                         held = bot.ask(["held"])[0] if hold else []
                         if lost := [x for n, v in (hold or {}).items() for w in v if (x := f"{n}.{w}") not in held]:
@@ -602,6 +604,39 @@ def run(root: Path, name: str, do, scene: str = "", seconds: int = 120, save: st
                         play.stop(p)
         out["engine"] = [x for x in play.troubles((folder / "game.log").read_text("utf-8", "replace")) if "leaked at exit" not in x and "still in use at exit" not in x]
     return {**out, "took": time.time() - begun}
+
+
+def order(root: Path) -> dict:
+    """What the game tells of the order of its scenes, in .game/order.py; before(scene), and GO, the autoload and method that change the scene."""
+    f = root / ".game/order.py"
+    space: dict = {"__file__": str(f), "__name__": "order"}
+    if f.is_file():
+        exec(compile(f.read_text("utf-8"), str(f), "exec"), space)
+    return space
+
+
+def before(root: Path, scene: str) -> list[str]:
+    """The earlier scenes where a player learns something that this one needs, and that a start right at it would not give."""
+    find = order(root).get("before")
+    return list(find(scene.removeprefix("res://"))) if find else []
+
+
+def learn_first(bot: Bot, root: Path, scenes: list[str], then: str) -> None:
+    """Plays the scenes that teach what is needed, and goes on to the one that is asked for."""
+    for i, scene in enumerate(scenes):
+        own = root / ".game/routines" / f"finish_{Path(scene).stem}.py"
+        try:
+            r = routine(own) if own.is_file() else {}
+            (r.get("learn") or r.get("play") or Bot.finish)(bot)        # learn(bot), if it has one: only what teaches, not the whole level
+        except Gap as e:
+            raise Gap(f"in {scene}, played first for what a player learns there: {e}") from e
+        bot.hold(set())
+        bot.log.append(f"  played {Path(scene).stem} first, for what a player learns there ({bot.seconds:.0f} s)")
+        go = [*scenes, then.removeprefix("res://")][i + 1]
+        bot.until(lambda b: b.scene, "a scene to be there", 10)
+        bot.ask(["go", "res://" + go, list(order(root).get("GO", ()))])
+        bot.on(2)
+        bot.until(lambda b: b.scene == go, f"the game to be in {go}", 10)
 
 
 def seen(root: Path) -> Path:

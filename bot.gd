@@ -51,6 +51,14 @@ func _process(_delta: float) -> bool:
 		_answers.append(_obey(order))
 	return false
 
+## Goes to another scene, the way the game itself does if by names its autoload and method for that.
+func _go(scene: String, by: Array) -> bool:
+	var switcher := root.get_node_or_null(NodePath(by[0])) if by.size() == 2 else null
+	if switcher and switcher.has_method(by[1]):
+		switcher.call(by[1], scene)
+		return true
+	return change_scene_to_file(scene) == OK
+
 func _listen() -> bool:
 	while not _said.contains("\n"):
 		_link.poll()
@@ -77,6 +85,7 @@ func _obey(o: Array) -> Variant:
 			return _plain(n.get_indexed(NodePath(o[2])) if n else null)
 		"nodes": return _nodes(root, o[1], [])
 		"stick": return _stick(o[1])
+		"go": return _go(o[1], o[2])
 		"rays": return _rays(int(o[1]), o[2])
 		"around": return _around(Vector2(o[1], o[2]), o[3])
 		"held": return _held
