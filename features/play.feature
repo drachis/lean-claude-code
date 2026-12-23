@@ -161,3 +161,11 @@ Feature: A session plays a Godot game: it presses things and sees pictures
     Given a project whose autoload says what it finds when it is ready
     When Godot starts it as a player would, and the tool plays it
     Then the autoload found the same both times
+
+  @godot
+  Scenario: The game's own controls are told, so that nobody has to guess them
+    Given a project where "pull_lever" is the key "E" and "push_away" is the right mouse button
+    When the game is played with "0.5 key E; 1 rightclick 40 40"
+    Then the play report mentions "pull_lever: key E; push_away: rightclick"
+    And the play report mentions "heard pull_lever"
+    And the play report mentions "heard push_away"

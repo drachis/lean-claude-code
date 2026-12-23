@@ -517,9 +517,9 @@ def tools(project: Project) -> list[dict]:
     return TOOLS + game.Game(project).tools()
 
 
-PLAY = tool("play", "Play this Godot game for a moment and see it: press things, take pictures, get the engine's errors. The window stays out "
+PLAY = tool("play", "Play this Godot game for a moment and see it: press things, take pictures, get the game's controls and the engine's errors. The window stays out "
             "of the person's way, and their saves are not touched; progress is kept from one run to the next. steps has one on each line, "
-            "each after its time in seconds: 1 look (the texts and buttons on the screen, and where), 1.5 click 300 200, 2 move 300 200, "
+            "each after its time in seconds: 1 look (the texts and buttons on the screen, and where), 1.5 click 300 200, 1.8 rightclick 300 200, 2 move 300 200, "
             "2.5 key Escape, 3 key Right 1.5 (held that long), 5 shot (a picture, at most 6). Several runs may go at once, each with a "
             "save of its own; start_from makes that save a copy of another, to branch off from where it got to.", ["steps"], steps={"type": "string"},
             fresh={"type": "boolean", "description": "start without saved progress"}, seconds={"type": "number", "description": "stop it after this long, 60 if not given, 300 at most"},

@@ -4,6 +4,7 @@
 
 A step on each line: seconds since the main scene was up, what to do, and with what.
     1.5 click 300 200      the left button, at a place in the window
+    1.8 rightclick 300 200 the right button
     2 move 300 200         the mouse goes there
     2.5 key Escape         a key is pressed and let go
     3 key Right 1.5        a key is held for that many seconds
@@ -37,7 +38,7 @@ SCRIPT = Path(__file__).resolve().with_name("play.gd")
 MARK = "; written by play.py for one run, safe to delete"
 # no_focus: the window does not take the keyboard. Warnings off: a project that makes them errors would refuse play.gd.
 OVERRIDE = f"{MARK}\n[display]\n\nwindow/size/no_focus=true\n\n[debug]\n\ngdscript/warnings/enable=false\n"
-ARGS = {"click": 2, "move": 2, "key": 1, "look": 0, "shot": 0, "quit": 0}
+ARGS = {"click": 2, "rightclick": 2, "move": 2, "key": 1, "look": 0, "shot": 0, "quit": 0}
 TROUBLE = ("ERROR:", "WARNING:", "SCRIPT ERROR:", "USER ERROR:", "USER WARNING:", "USER SCRIPT ERROR:", "SHADER ERROR:")
 MOST = 20               # different errors and warnings told
 
@@ -58,14 +59,14 @@ def parse(steps: str) -> list[list]:
             hold = verb == "key" and len(args) == 2
             if len(args) != ARGS[verb] + hold or not 0 <= when < math.inf:
                 raise ValueError
-            if verb in ("click", "move"):
+            if verb in ("click", "rightclick", "move"):
                 args = [float(a) for a in args]
             elif verb == "key":
                 args = [args[0], float(args[1]) if hold else 0.0]
             if not all(math.isfinite(a) for a in args if isinstance(a, float)):
                 raise ValueError
         except (ValueError, IndexError, KeyError):
-            raise CannotPlay(f"cannot read step line {n}: {row.strip()!r}. A line is: seconds, then click X Y, move X Y, "
+            raise CannotPlay(f"cannot read step line {n}: {row.strip()!r}. A line is: seconds, then click X Y, rightclick X Y, move X Y, "
                              "key NAME [seconds held], look, shot or quit") from None
         out.append([when, verb, *args])
     if not out:

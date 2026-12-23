@@ -439,7 +439,7 @@ def put(text: str, key: str, value: str | list[str]) -> str:
 def merge(root: Path, others: list[Path]) -> tuple[dict[str, str], list[str], list[str]]:
     """What others found, taken into this .game/: the files that change, what was taken, and what a person has to settle. Nothing
     of either side is lost: lists are joined, and where two texts differ this side's stays and the other is told."""
-    texts, took, settle = {}, [], []
+    texts, took, settle, by = {}, [], [], {}
     for other in others:
         if not (other / NAME).is_dir():
             raise Mistake(f"no {NAME}/ in {other}")
@@ -455,6 +455,7 @@ def merge(root: Path, others: list[Path]) -> tuple[dict[str, str], list[str], li
                     continue
                 if ours is None:
                     texts[path] = theirs
+                    by[f.stem] = other
                     took.append(f"{path}: new, from {other.name}")
                     continue
                 mine = tomllib.loads(ours)
@@ -471,6 +472,7 @@ def merge(root: Path, others: list[Path]) -> tuple[dict[str, str], list[str], li
                 at = next(p for n in range(2, 1000) if here(root, texts, p := path[:-5] + f"_{n}.toml") in (None, theirs))
                 if here(root, texts, at) is None:
                     texts[at] = theirs
+                    by[Path(at).stem] = other
                     settle.append(f"{path} is another moment in {other.name}, which is now {at}: give both names that tell them apart")
                 continue
             new = ours
@@ -491,7 +493,7 @@ def merge(root: Path, others: list[Path]) -> tuple[dict[str, str], list[str], li
         if words != sorted(words_in(root, texts.get(WORDS))):
             texts[WORDS] = "\n".join([WORDS_HEAD, *words]) + "\n"
             took.append(f"{WORDS}: words from {other.name}")
-    return texts, took, settle + twins(root, texts)
+    return texts, took, settle + twins(root, texts, by)
 
 
 def here(root: Path, texts: dict[str, str], path: str) -> str | None:
@@ -503,8 +505,9 @@ def differ(a: dict, b: dict) -> str:
     return "; ".join(f"{k}: {a.get(k)!r} here, {b.get(k)!r} there" for k in dict.fromkeys([*a, *b]) if a.get(k) != b.get(k))
 
 
-def twins(root: Path, texts: dict[str, str]) -> list[str]:
-    """Moments with two names that may be one: a new one and any other, with a function in common or much the same words."""
+def twins(root: Path, texts: dict[str, str], by: dict[str, Path]) -> list[str]:
+    """Moments with two names that may be one: a function in common, or much the same words. Not two from one explorer, who told
+    them apart on purpose. by: who found the new ones."""
     said = {}
     for path in {*texts, *(f.relative_to(root).as_posix() for f in (root / NAME / "moments").glob("*.toml"))}:
         if path.startswith(f"{NAME}/moments/"):
@@ -512,12 +515,12 @@ def twins(root: Path, texts: dict[str, str]) -> list[str]:
                 said[Path(path).stem] = tomllib.loads(here(root, texts, path))
             except ValueError:
                 continue
-    out, new = [], {Path(p).stem for p in texts}
+    out = []
     exact = {n: {w for w in m.get("where", []) if ":" in w} for n, m in said.items()}
     words = {n: meant(f"{n.replace('_', ' ')} {m.get('says', '')}") for n, m in said.items()}
     for a in sorted(said):
         for b in sorted(said):
-            if a < b and (a in new or b in new) and re.sub(r"_\d+$", "", a) != re.sub(r"_\d+$", "", b):
+            if a < b and by.get(a) != by.get(b) and re.sub(r"_\d+$", "", a) != re.sub(r"_\d+$", "", b):
                 if both := exact[a] & exact[b]:
                     out.append(f"{a} and {b} may be one moment: both live in {', '.join(sorted(both))}")
                 elif len(words[a] & words[b]) * 2 > len(words[a] | words[b]):

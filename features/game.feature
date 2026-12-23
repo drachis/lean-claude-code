@@ -292,6 +292,12 @@ Feature: The game as software with an MCP of its own
     When their finds are merged and applied
     Then it proposes "door_opens and gate_lifts may be one moment: both live in core/door.gd:open_door"
 
+  Scenario: One explorer's two moments in the same code are two on purpose
+    Given another copy where "gate_lifts" says "The gate goes up" and lives in "core/hud.gd:draw"
+    And it also has "gate_drops", which says "Spikes come down behind you" and lives in "core/hud.gd:draw"
+    When their finds are merged and applied
+    Then nothing is left to settle
+
   Scenario: The one who got there says how
     Given a moment "sea_ends" nobody reached here, which another copy reached by "sail east for 40 seconds"
     When their finds are merged and applied

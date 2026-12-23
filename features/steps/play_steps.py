@@ -323,3 +323,19 @@ def _(c):
 
 @then("the autoload found the same both times")
 def _(c): assert c.found[0] == c.found[1] and "found Main" in c.found[0], c.found
+
+
+@given('a project where "{a}" is the key "{key}" and "{b}" is the right mouse button')
+def _(c, a, key, b):
+    shutil.rmtree(c.root)
+    c.root.mkdir()
+    events = {a: f'Object(InputEventKey,"physical_keycode":{ord(key)})', b: 'Object(InputEventMouseButton,"button_index":2)'}
+    rows = "\n".join(f'{n}={{"deadzone": 0.2, "events": [{e}]}}' for n, e in events.items())
+    for name, text in {
+        "project.godot": f'config_version=5\n[application]\nconfig/name="keys"\nrun/main_scene="res://main.tscn"\n[input]\n{rows}\n',
+        "main.tscn": '[gd_scene format=3]\n[ext_resource type="Script" path="res://main.gd" id="1"]\n'
+                     '[node name="Main" type="Node2D"]\nscript = ExtResource("1")\n',
+        "main.gd": f"extends Node2D\nfunc _process(_d):\n\tfor a in ['{a}', '{b}']:\n\t\tif Input.is_action_just_pressed(a): printerr('ERROR: heard ', a)\n",
+    }.items():
+        (c.root / name).write_text(text, "utf-8")
+    c.env["GODOT"] = c.real_godot

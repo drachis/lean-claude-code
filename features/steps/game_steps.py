@@ -501,3 +501,7 @@ def _(c, n): assert len(c.told) < n, len(c.told)
 
 @given("the file they all live in is gone")
 def _(c): (c.root / "core/hud.gd").unlink()
+
+
+@given('it also has "{name}", which says "{says}" and lives in "{place}"')
+def _(c, name, says, place): (c.others[-1] / f".game/moments/{name}.toml").write_text(told(says, place), "utf-8")
