@@ -11,6 +11,8 @@ Three tools:
 It works beside an engine's own MCP server, not in place of it. That one runs and inspects the editor; this one says how the
 project fits together. Scenes are described by the names engine tools take: the scene's path, node paths, types and scripts.
 
+If the project has a game.toml, the game's own things and actions are tools too: see game.py.
+
 Everything is read from the files as they are now, so there is no map to keep up to date. It knows functions, classes and
 constants in common languages, the values in JSON, INI, TOML and Godot files, and Godot's signals and scenes. The links are
 found by matching names in the text, not by running or compiling the code, so they are a good guide and not a proof.
@@ -30,6 +32,7 @@ from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from pathlib import Path
 
+import game
 import lean
 import trails
 
@@ -391,7 +394,7 @@ class Project:
         return "\n".join(out)
 
     def task_page(self, ask: str) -> str:
-        best = self.index.matches(ask)
+        best = [b for b in self.index.matches(ask) if b[0] != game.NAME]      # it says where things are, it is not the place
         if not best:
             return f"Nothing in the project matches {ask!r}. Try the code's own word for it, or about(\"\") for the folders."
         out = []
@@ -486,7 +489,7 @@ def split(text: str) -> list[str]:
 
 # ---- MCP: one JSON message a line, on stdin and stdout ---------------------------------------------------------------
 
-def tool(name: str, says: str, needs: list[str], **args: dict) -> dict:
+def tool(name: str, says: str, needs: list[str], /, **args: dict) -> dict:
     return {"name": name, "description": says, "inputSchema": {"type": "object", "properties": args, "required": needs},
             "annotations": {"readOnlyHint": name != "change", "openWorldHint": False}}
 
@@ -503,19 +506,55 @@ TOOLS = [
 ]
 
 
+def tools(project: Project) -> list[dict]:
+    """The project tools, and the game's own if it declares any."""
+    if not (project.root / game.NAME).exists():
+        return TOOLS + [tool("things", f"What this game is made of, as its players know it. There is no {game.NAME} yet: call this once you have written one.", [], kind={"type": "string"}, name={"type": "string"})]
+    try:
+        return TOOLS + [t for t in game.Game(project).tools() if t["name"] not in {"about", "look", "change"}]
+    except game.Mistake:        # still there, to say what is wrong
+        return TOOLS + [tool("things", f"What this game is made of. {game.NAME} has a mistake in it: call this to see it.", [])]
+
+
+def of_the_game(project: Project, name: str, args: dict) -> str:
+    g = game.Game(project)
+    if name == "things":
+        return g.things(str(args.get("kind") or ""), str(args.get("name") or ""))
+    if name == "set":
+        text, files = g.set(str(args.get("kind", "")), str(args.get("name", "")), args.get("values") or {})
+        return text + "\n" + project.run_tests(sorted({t for f in files for t in project.tests(f)}))
+    if name in g.actions:
+        return g.act(name, args)
+    raise Refused(f"no tool {name!r}")
+
+
 def call(project: Project, name: str, args: dict) -> dict:
     try:
         project.refresh()
         if name == "about":
-            text = project.about(str(args.get("ask", "")))
+            ask = str(args.get("ask", ""))
+            text = project.about(ask)
+            if (project.root / game.NAME).exists():
+                try:
+                    g = game.Game(project)
+                    heard = g.heard(ask)
+                    # a moment says where it lives, so the code that merely shares its words would only be noise
+                    text = f"{heard}\nFor other code, ask about a file, function or constant by name." if heard.partition(":")[0] in g.moments \
+                        else "\n".join(filter(None, [heard, text]))
+                except game.Mistake as e:
+                    text = f"({e})\n{text}"
         elif name == "look":
             text = project.look(args.get("places") or [], args.get("find") or "")
         elif name == "change":
             text = project.change(args.get("edits") or [])
+        elif name == "things" and not (project.root / game.NAME).exists():
+            raise Refused(f"there is no {game.NAME} yet: the explore prompt has a session play the game and write one, or see game.py for its form")
+        elif (project.root / game.NAME).exists():
+            text = of_the_game(project, name, args)
         else:
             raise Refused(f"no tool {name!r}")
         return {"content": [{"type": "text", "text": text}]}
-    except Refused as e:
+    except (Refused, game.Mistake) as e:
         return {"content": [{"type": "text", "text": str(e)}], "isError": True}
     except Exception as e:      # the server has to outlive one bad call
         return {"content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}], "isError": True}
@@ -534,13 +573,18 @@ def serve(project: Project) -> None:
         ask, params = m["method"], m.get("params") or {}
         answer = {"jsonrpc": "2.0", "id": m["id"]}
         if ask == "initialize":
-            answer["result"] = {"protocolVersion": params.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}},
+            answer["result"] = {"protocolVersion": params.get("protocolVersion", "2025-06-18"), "capabilities": {"tools": {}, "prompts": {}},
                                 "serverInfo": {"name": "project", "version": "1"},
-                                "instructions": "This project's own parts. Begin a task with about(ask=the task): it names the "
+                                "instructions": "This project's own parts, and the game's own things and actions if it declares them "
+                                "(things() lists them; use those before editing files by hand). Begin a task with about(ask=the task): it names the "
                                 "functions and values to go to, how they connect and their tests. Then look() reads several places at "
                                 "once, and change() makes all the edits and runs the right tests, which saves many single steps."}
+        elif ask == "prompts/list":
+            answer["result"] = {"prompts": [{"name": "explore", "description": "Play the game as a new player would, and write down what players go through in game.toml"}]}
+        elif ask == "prompts/get" and params.get("name") == "explore":
+            answer["result"] = {"messages": [{"role": "user", "content": {"type": "text", "text": game.EXPLORE}}]}
         elif ask == "tools/list":
-            answer["result"] = {"tools": TOOLS}
+            answer["result"] = {"tools": tools(project)}
         elif ask == "tools/call":
             answer["result"] = call(project, params.get("name", ""), params.get("arguments") or {})
         elif ask == "ping":

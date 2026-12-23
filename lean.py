@@ -122,7 +122,7 @@ def install_trails(root: Path) -> None:
     local = root / ".claude" / "settings.local.json"
     rules = without_trails(read_rules(local))
     for event, mode, tools in (("UserPromptSubmit", "prompt", None), ("Stop", "stop", None),
-                               ("PostToolUse", "tool", "Read|Edit|MultiEdit|Write|Grep|Glob|Bash")):
+                               ("PostToolUse", "tool", "Read|Edit|MultiEdit|Write|Grep|Glob|Bash|mcp__.*")):
         groups = rules.setdefault("hooks", {}).setdefault(event, [])
         hook = {"type": "command", "command": f'"{python}" -I "{code}" {mode}', "timeout": 30}
         groups.append({**({"matcher": tools} if tools else {}), "hooks": [hook]})
@@ -197,7 +197,7 @@ def with_parts() -> list[str]:
     text = json.dumps({"mcpServers": {"project": {"command": sys.executable, "args": [str(here / "parts.py")]}}})
     if not config.exists() or config.read_text("utf-8") != text:    # else left alone: another session may be reading it
         config.write_text(text, "utf-8")
-    return ["--mcp-config", str(config), "--allowedTools", "mcp__project__about,mcp__project__look"]
+    return ["--mcp-config", str(config), "--allowedTools", "mcp__project__about,mcp__project__look,mcp__project__things"]
 
 
 def with_brief() -> list[str]:

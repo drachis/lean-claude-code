@@ -1,0 +1,432 @@
+"""The game as software with an MCP of its own, in the words of the people who play it: what they go through, what the game
+is made of and what it can do. Declared in the project's game.toml; the code is where a thing lives, not what it is.
+
+    [moments.door_opens]                        something the player goes through
+    says = "The door slides open and the way on lights up"
+    also = ["exit", "way out"]                  optional: other words people use for it
+    reach = "hold right for 3 seconds from the start"        optional: how a player, or the engine's tools, gets there
+    where = ["core/door.gd:open_door", "core/room.tscn"]     what makes it happen: files, or functions in them
+    values = ["timing:fade.*"]                  optional: the things that tune it, as kind:name, * for any
+
+    [things.enemy]                              a kind of thing
+    says = "Something that chases the player"
+    files = "data/enemies.json"                 where they are, a pattern such as levels/*.json, or code with its constants
+    each = "entry"                              what is one of them: a "file", an "entry" of the file, or a single "value"
+    under = "enemies"                           optional: only what is inside this part of the file; * steps into a list, as in galaxies.*.levels
+
+    [actions.play_level]                        something the game or its tools can do; it becomes a tool of that name
+    says = "Start the game at a level"
+    run = ["$GODOT", "--path", ".", "--", "--level", "{level}"]      a program and its arguments; no shell. $NAME: a setting
+    args = { level = "level" }                  what each is: a kind of thing, "number" or "text"
+    seconds = 60                                optional: how long it may take
+    next = "look at it with the engine's run_project"                optional: said after it, such as an engine tool to use
+
+`uv run game.py PROJECT` prints a first draft to correct. The MCP server's "explore" prompt has a session play the game and write
+the moments from what it saw. `uv run game.py PROJECT --retro` compares what finished tasks were asked with where they ended up, and
+shows the corrections that follow as a diff; with --apply it makes them.
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tomllib
+from fnmatch import fnmatchcase
+from pathlib import Path
+
+import lean
+import trails
+
+NAME = "game.toml"
+EACH = ("file", "entry", "value")
+MOST = 60
+CONSTANT = re.compile(r"""(?:(?:export|const|static|local|var|let|@export)\s+)*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?::\s*\w*\s*)?=\s*"""
+                      r"""((?:"[^"]*"|[^"\#;])+?)\s*(?:;|\#|--|//|$)""", re.X)
+
+
+class Mistake(Exception):
+    """Told to the session as an error it can act on."""
+
+
+def meant(text: str) -> set[str]:
+    """The words of a request or a description, one ghost and many ghosts alike."""
+    return {w[:-1] if len(w) > 3 and w.endswith("s") and not w.endswith("ss") else w for w in trails.path_words(text)}
+
+
+class Game:
+    def __init__(self, project):
+        self.project = project                  # parts.Project, refreshed
+        try:
+            said = tomllib.loads((project.root / NAME).read_text("utf-8"))
+        except ValueError as e:
+            raise Mistake(f"{NAME} cannot be read: {e}") from e
+        self.kinds, self.actions, self.moments = said.get("things", {}), said.get("actions", {}), said.get("moments", {})
+        for name, m in self.moments.items():
+            if not isinstance(m, dict) or not all(isinstance(m.get(k, []), list) for k in ("also", "where", "values")):
+                raise Mistake(f"{NAME}: moments.{name} takes also, where and values as lists")
+        if "moment" in self.kinds:
+            raise Mistake(f"{NAME}: a kind of thing cannot be called moment")
+        for kind, k in self.kinds.items():
+            if not isinstance(k, dict) or not isinstance(k.get("files"), str) or k.get("each", "file") not in EACH:
+                raise Mistake(f'{NAME}: things.{kind} needs files, and each as one of {", ".join(EACH)}')
+        for name, a in self.actions.items():
+            run, args = (a.get("run"), a.get("args", {})) if isinstance(a, dict) else (None, {})
+            if not re.fullmatch(r"[a-z][a-z0-9_]{0,40}", name) or not isinstance(run, list) or not run or not all(isinstance(x, str) for x in run):
+                raise Mistake(f"{NAME}: actions.{name} needs run as a list of texts, and a name of a-z, 0-9 and _")
+            for arg, what in args.items():
+                if what not in self.kinds and what not in ("number", "text"):
+                    raise Mistake(f'{NAME}: {name} takes {arg} as {what!r}, which is not a kind of thing, "number" or "text"')
+
+    # ---- things
+
+    def all(self, kind: str) -> dict[str, list[tuple[str, str, int, str]]]:
+        """name -> its values as (key, value, line, file)."""
+        if kind not in self.kinds:
+            raise Mistake(f"no kind {kind!r}; this game has {', '.join(self.kinds)}")
+        k, out = self.kinds[kind], {}
+        under = re.compile("".join(re.escape(x) if x != "*" else r"[^.]+" for x in re.split(r"(\*)", k["under"])) + r"\." if k.get("under") else "")
+        for path, f in sorted(self.project.files.items()):
+            if not fnmatchcase(path, k["files"]):
+                continue
+            inside = [(under.match(name), name, v, line) for name, v, line in f.values or constants(f)]
+            rows = [(name[m.end():], v, line) for m, name, v, line in inside if m]
+            if k.get("each", "file") == "file":
+                name = Path(path).stem
+                out[name if name not in out else path] = [(*r, path) for r in rows]
+            elif k["each"] == "value":
+                for name, v, line in rows:
+                    out[name] = [("value", v, line, path)]
+            else:
+                entries: dict[str, list] = {}
+                for m, name, v, line in inside:         # two lists may both have an entry 0, so the whole place tells them apart
+                    if not m:
+                        continue
+                    entry, _, key = name[m.end():].partition(".") if path.endswith(".json") else name[m.end():].rpartition(".")
+                    if entry and key:
+                        entries.setdefault(m[0] + entry, []).append((key, v, line, path))
+                for place, values in entries.items():
+                    entry = place.rpartition(".")[2] if path.endswith(".json") else place       # in a list, a thing goes by its own name
+                    own = next((v.strip('"') for key, v, _, _ in values if key in ("name", "id")), entry) if entry.isdigit() else entry
+                    out[own if own not in out else f"{own} ({path}, {place})"] = values
+        return out
+
+    def one(self, kind: str, name: str) -> list[tuple[str, str, int, str]]:
+        have = self.all(kind)
+        if name not in have:
+            raise Mistake(f"no {kind} {name!r}; there is {', '.join(list(have)[:MOST])}")
+        return have[name]
+
+    def things(self, kind: str, name: str) -> str:
+        if not kind:
+            out = [f"moment {n}: {m.get('says', '')}" for n, m in self.moments.items()]
+            out += [f"{k} ({len(self.all(k))}): {d.get('says', '')}" for k, d in self.kinds.items()]
+            out += [f"action {n}({', '.join(a.get('args', {}))}): {a.get('says', '')}" for n, a in self.actions.items()]
+            wrong = [f"{n}: {row}" for n in self.moments for row in self.moment(n).splitlines() if "NOT THERE ANY MORE" in row or "NO KIND OF THING" in row or "NOT FOUND as" in row]
+            return "\n".join(out + (["", f"To correct in {NAME}:"] + wrong if wrong else [])) or f"{NAME} declares nothing yet"
+        if kind == "moment":
+            if name and name not in self.moments:
+                raise Mistake(f"no moment {name!r}; there is {', '.join(self.moments)}")
+            return self.moment(name) if name else "\n".join(f"{n}: {m.get('says', '')}" for n, m in self.moments.items())
+        if not name:
+            have = self.all(kind)
+            rows = [f"{n}: " + ", ".join(f"{k} = {v[:30]}" if k != "value" else v[:60] for k, v, _, _ in values[:6])
+                    for n, values in list(have.items())[:MOST]]
+            return "\n".join(rows + ([f"and {len(have) - MOST} more"] if len(have) > MOST else [])) or f"no {kind} yet"
+        values = self.one(kind, name)
+        out = [f"{kind} {name}"] + [f"{k} = {v[:200]}  ({path}:{line})" for k, v, line, path in values[:MOST]]
+        for path in dict.fromkeys(path for *_, path in values):
+            f = self.project.files[path]
+            out += self.project.linked(f"{path} is read by", {u: names for u, names in self.project.used_by(f).items() if u != NAME}, 5)
+            tests = self.project.tests(path)
+            out += ["tests: " + ", ".join(tests[:5])] if tests else []
+        return "\n".join(out)
+
+    def moment(self, name: str) -> str:
+        """What the player goes through, then what tunes it, then where it lives."""
+        m, files = self.moments[name], self.project.files
+        out = [f"{name}: {m.get('says', '')}"] + ([f"to get there: {m['reach']}"] if m.get("reach") else [])
+        for v in m.get("values", []):
+            kind, _, which = v.partition(":")
+            if kind not in self.kinds:
+                out.append(f"tuned by {v}: NO KIND OF THING {kind!r}, so correct it in {NAME}; there is {', '.join(self.kinds) or 'none'}")
+                continue
+            fits = {thing: values for thing, values in self.all(kind).items() if fnmatchcase(thing, which or "*")}
+            if not fits:
+                out.append(f"tuned by {v}: NOT FOUND as a single value; name where it lives instead")
+            for thing, values in fits.items():
+                out += [f"tuned by {kind} {thing}" + ("" if key == "value" else f" {key}") + f" = {val[:60]}" for key, val, _, _ in values[:12]]
+        tests: dict[str, int] = {}              # test -> how many of its places it covers
+        for place in m.get("where", []):
+            path, _, part = place.partition(":")
+            f = files.get(path)
+            line = next((line for n, line in f.names if n == part), 0) if f and part else 0
+            if not f or (part and not line):
+                out.append(f"lives in {place}: NOT THERE ANY MORE, so correct it in {NAME}")
+                continue
+            out.append(f"lives in {path}" + (f":{line} ({part})" if part else ""))
+            if path.endswith(".tscn"):
+                out.append(f"  for the engine's tools: scene res://{path}, " + "; ".join(self.project.scene(f)[1:6]))
+            for t in self.project.tests(path):
+                tests[t] = tests.get(t, 0) + 1
+        best = sorted(tests, key=lambda t: -tests[t])[:5]
+        return "\n".join(out + (["tests: " + ", ".join(best)] if best else []))
+
+    @staticmethod
+    def shared(mine: set[str], name: str, d: dict) -> int:
+        return len(mine & meant(" ".join([name.replace("_", " "), d.get("says", ""), *d.get("also", [])])))
+
+    def hears(self, mine: set[str], name: str, d: dict) -> bool:
+        """Whether a request's words are about this: they hold one of its names whole, or two words of what is said of it."""
+        names = [meant(x.replace("_", " ")) for x in (name, *d.get("also", []))]
+        return any(n and n <= mine for n in names) or self.shared(mine, name, d) >= 2
+
+    def heard(self, ask: str) -> str:
+        """The moments and kinds of thing that a request, in a player's words, is about."""
+        mine = meant(ask)
+        moments = sorted((n for n, m in self.moments.items() if self.hears(mine, n, m)), key=lambda n: -self.shared(mine, n, self.moments[n]))
+        out = [self.moment(n) for n in moments[:2]]
+        told = {v.partition(":")[0] for n in moments[:2] for v in self.moments[n].get("values", [])}
+        for kind, d in self.kinds.items():
+            if kind not in told and self.hears(mine, kind, d):
+                out.append(f"{kind}: {d.get('says', '')} ({', '.join(list(self.all(kind))[:12])}): see things(kind=\"{kind}\")")
+        return "\n".join(out)
+
+    def set(self, kind: str, name: str, values: dict) -> tuple[str, list[str]]:
+        """Changes values where they stand, leaving the rest of the file as it is. All of them or none."""
+        have = {k: (v, line, path) for k, v, line, path in self.one(kind, name)}
+        if not values:
+            raise Mistake("values is what to change, such as {\"health\": 5}")
+        texts, done = {}, []
+        for key, new in values.items():
+            if key not in have:
+                raise Mistake(f"{kind} {name} has no {key!r}; it has {', '.join(have)}; nothing was changed")
+            old, line, path = have[key]
+            written = literal(old, new, f"{key} of {name}")
+            rows = texts.setdefault(path, (self.project.root / path).read_bytes().decode("utf-8").split("\n"))
+            row, last = rows[line - 1], key.rpartition(".")[2]
+            at = row.find(old, row.find(last) + len(last) if last in row and not last.isdigit() else 0)
+            if at < 0 or (path.endswith(".json") and row.count(old) > 1 and last not in row):
+                raise Mistake(f"{key} cannot be told apart at {path}:{line}: use change() for it; nothing was changed")
+            rows[line - 1] = row[:at] + written + row[at + len(old):]
+            done.append(f"{key}: {old} -> {written}  ({path}:{line})")
+        for path, rows in texts.items():
+            if path.endswith(".json"):
+                try:
+                    json.loads("\n".join(rows))
+                except ValueError as e:
+                    raise Mistake(f"{path} would not be valid any more: {e}; nothing was changed") from e
+        for path, rows in texts.items():
+            (self.project.root / path).write_bytes("\n".join(rows).encode("utf-8"))
+        return "\n".join(done), list(texts)
+
+    # ---- actions
+
+    def tools(self) -> list[dict]:
+        says = "; ".join(f"{k}: {d.get('says', '')}" for k, d in self.kinds.items())[:600]
+        text, out = {"type": "string"}, []
+        if self.kinds or self.moments:
+            out = [("things", "This game as its players know it. No kind: the moments, the kinds of thing and the actions. A kind: its "
+                    "things. Kind and name: one, with its values and where it lives; kind=\"moment\" for what the player goes through. "
+                    f"Moments: {', '.join(self.moments)[:400]}. Kinds: {says}", [], {"kind": text, "name": text}, True),
+                   ("set", "Change values of one thing, such as kind=\"enemy\", name=\"goblin\", values={\"health\": 5}, then run the tests "
+                    "that cover it.", ["kind", "name", "values"], {"kind": text, "name": text, "values": {"type": "object"}}, False)][:2 if self.kinds else 1]
+        for name, a in self.actions.items():
+            args = {arg: {"type": "number"} if what == "number" else {**text, "description": f"a {what}" if what != "text" else "text"}
+                    for arg, what in a.get("args", {}).items()}
+            out.append((name, a.get("says", name), list(args), args, False))
+        return [{"name": n, "description": d, "inputSchema": {"type": "object", "properties": p, "required": r},
+                 "annotations": {"readOnlyHint": look, "openWorldHint": False}} for n, d, r, p, look in out]
+
+    def act(self, name: str, given: dict) -> str:
+        a = self.actions[name]
+        args = {}
+        for arg, what in a.get("args", {}).items():
+            v = given.get(arg)
+            if what == "number":
+                if isinstance(v, bool) or not isinstance(v, (int, float)):
+                    raise Mistake(f"{arg} is a number")
+            elif not isinstance(v, str) or not v:
+                raise Mistake(f"{arg} is missing")
+            elif what == "text":
+                if v.startswith("-"):
+                    raise Mistake(f"{arg} may not start with -, as it could be taken for an option")
+            else:
+                self.one(what, v)
+            args[arg] = str(v)
+        command = []
+        for x in a["run"]:
+            if x.startswith("$"):
+                if not os.environ.get(x[1:]):
+                    raise Mistake(f"{name} needs {x[1:]} to be set in the environment, such as the path of the engine")
+                command.append(os.environ[x[1:]])
+            else:
+                command.append(re.sub(r"\{(\w+)\}", lambda m: args.get(m[1], m[0]), x))
+        command[0] = shutil.which(command[0]) or command[0]
+        try:
+            r = subprocess.run(command, cwd=self.project.root, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                               timeout=a.get("seconds", 60), stdin=subprocess.DEVNULL)
+        except subprocess.TimeoutExpired:
+            raise Mistake(f"{name} was stopped after {a.get('seconds', 60)} seconds") from None
+        except OSError as e:
+            raise Mistake(f"{name} did not start: {e}") from e
+        said = [row[:300] for row in (r.stdout + r.stderr).splitlines() if row.strip()][-MOST:]
+        return "\n".join([*said, "" if r.returncode == 0 else f"{name} FAILED, code {r.returncode}",
+                          f"Next: {a['next']}" if a.get("next") else ""]).strip() or f"{name}: done"
+
+
+def constants(f) -> list[tuple[str, str, int]]:
+    """What a code file sets at its top level, for games that keep their numbers in the code."""
+    found = ((CONSTANT.match(row), n) for n, row in enumerate(f.lines, 1)) if f.code else ()
+    return [(name.strip(), m[2], n) for m, n in found if m and m[2] not in ("[]", "{}", '""') and not re.search(r"[^=!<>]=[^=]|\w\(", m[2]) for name in m[1].split(",")]
+
+
+def literal(old: str, new, what: str) -> str:
+    """The new value as the file writes it, if it is of the same sort as the old one."""
+    if old in ("true", "false"):
+        if not isinstance(new, bool):
+            raise Mistake(f"{what} is true or false; nothing was changed")
+        return json.dumps(new)
+    if re.fullmatch(r"-?\d+(\.\d+)?([eE][+-]?\d+)?", old):
+        if isinstance(new, bool) or not isinstance(new, (int, float)):
+            raise Mistake(f"{what} is a number, now {old}; nothing was changed")
+        return json.dumps(new)
+    if len(old) > 1 and old[0] == old[-1] == '"':
+        if not isinstance(new, str):
+            raise Mistake(f"{what} is a text, now {old}; nothing was changed")
+        return json.dumps(new, ensure_ascii=False)
+    raise Mistake(f"{what} is {old[:60]}, which is not a single value: use change() for it; nothing was changed")
+
+
+EXPLORE = """Get to know this game as a player does, and write that down in game.toml at the top of the project.
+
+1. Play before you read any code. Use the tools of the engine or the game to run it, press what a new player would press, and look
+   at the pictures. Get past the title screen. Play well, play badly, and do nothing for a while.
+2. Note the moments a player goes through: what starts, what they do again and again, what goes right, what goes wrong, how it ends.
+   About 5 to 10. Use a player's words, not the code's.
+3. Only then find where each lives in the code (about and look help), and what tunes it.
+4. Write them in game.toml, keeping what is already there. For each:
+     [moments.short_name]
+     says = "what the player sees, hears and feels"
+     also = ["other words people would use for it"]
+     reach = "how to get there from the start, exact enough to repeat with the engine's tools"
+     where = ["path/to/file:function"]
+     values = ["kind:name"]
+   and for the numbers that tune them, a kind of thing:
+     [things.rule]
+     says = "what these are"
+     files = "path/to/file"      # content files, or a code file with constants at its top level
+     each = "value"              # or "entry" or "file"
+   Only write what you saw happen. A moment you could not reach gets reach = "not reached: why".
+5. Call things(): it lists what to correct. Correct it until nothing is listed. Change no other file."""
+
+
+def retro(project, tasks: list[dict]) -> tuple[str, list[str]]:
+    """The corrected game.toml, and why. A task that ended in a moment's code without its words leading there teaches the moment
+    those words; one whose words led to a moment but that ended in other files adds the place. Only what two tasks agree on."""
+    g, text = Game(project), (project.root / NAME).read_text("utf-8")
+    words_for, places_for = {}, {}
+    for t in tasks:
+        mine, places = meant(t["request"]), [p for p in t["places"] if p.partition(":")[0] in project.files]
+        heard = [n for n in g.moments if g.hears(mine, n, g.moments[n])]
+        there = [n for n, m in g.moments.items() if set(m.get("where", [])) & set(places)]
+        for n in there:
+            if n not in heard and len(there) == 1:
+                for w in mine:
+                    words_for.setdefault((n, w), set()).add(t["request"])
+        if len(heard) == 1 and not there:
+            for p in places:
+                places_for.setdefault((heard[0], p), set()).add(t["request"])
+    # a word that leads to several moments tells them apart no better than none
+    spread = {w: {n for n, x in words_for if x == w} for _, w in words_for}
+    whole = lambda w, said: next((x.lower() for s in said for x in re.findall(r"[A-Za-z]+", s) if meant(x) == {w}), w)
+    why = []
+    for found, key in ((words_for, "also"), (places_for, "where")):
+        for (n, x), said in sorted(found.items()):
+            if len(said) < 2 or (key == "also" and (len(spread[x]) > 1 or any(x in meant(" ".join([o, m.get("says", ""), *m.get("also", [])])) for o, m in g.moments.items()))):
+                continue
+            x = whole(x, said) if key == "also" else x
+            text = add_to(text, n, key, x)
+            why.append(f"{n}: {key} + {x!r}, from {len(said)} tasks")
+    for n, m in g.moments.items():
+        for place in m.get("where", []):
+            path, _, part = place.partition(":")
+            if path not in project.files or (part and not any(part == x for x, _ in project.files[path].names)):
+                why.append(f"{n}: {place} is not there any more: say where it went")
+    return text, why
+
+
+def add_to(text: str, moment: str, key: str, value: str) -> str:
+    """Adds a value to one list of one moment, leaving every other line and comment as it is."""
+    rows = text.split("\n")
+    start = next(i for i, r in enumerate(rows) if re.match(rf"\s*\[moments\.\"?{re.escape(moment)}\"?\]", r))
+    end = next((i for i in range(start + 1, len(rows)) if rows[i].lstrip().startswith("[")), len(rows))
+    at = next((i for i in range(start + 1, end) if re.match(rf"\s*{key}\s*=", rows[i])), None)
+    if at is None:
+        rows.insert(start + 1, f"{key} = [{json.dumps(value)}]")
+    else:
+        have = tomllib.loads(rows[at])[key]
+        rows[at] = f"{key} = {json.dumps(have + [value], ensure_ascii=False)}"
+    return "\n".join(rows)
+
+
+def draft(project) -> str:
+    """A first game.toml, guessed from the content files: for a person, or a session, to correct."""
+    folders: dict[tuple[str, str], list[str]] = {}
+    for path, f in project.files.items():
+        if f.values and Path(path).suffix in (".json", ".cfg", ".ini", ".toml", ".ruleset", ".tres") and "/" in path and not lean.is_test(path) \
+                and "test" not in path.lower().split("/")[0] and "export_presets" not in path and "theme" not in path.lower():
+            folders.setdefault((path.rpartition("/")[0], Path(path).suffix), []).append(path)
+    out = ["# What this game is made of, and what it can do. Drafted from its files: correct the names, say what each is, drop the rest.",
+           "# See game.py in lean-claude-code for every setting."]
+    used = set()
+
+    def kind(name: str, files: str, each: str) -> None:
+        name = re.sub(r"\W+", "_", name).strip("_").lower() or "thing"
+        name = name if name not in used else f"{name}_{len(used)}"
+        used.add(name)
+        out.extend(["", f"[things.{name}]", 'says = "TODO: what it is, in a player\'s words"', f"files = {json.dumps(files)}", f'each = "{each}"'])
+    for (folder, suffix), paths in sorted(folders.items()):
+        shapes = [{re.sub(r"\d+", "0", n) for n, _, _ in project.files[p].values} for p in paths]
+        alike = len(paths) > 2 and len(set.intersection(*shapes)) * 3 >= min(map(len, shapes))
+        if alike:                               # many files of one shape: each is a thing
+            kind(folder.rpartition("/")[2], f"{folder}/*{suffix}", "file")
+            continue
+        for p in sorted(paths)[:8]:
+            names = [n for n, _, _ in project.files[p].values]
+            deep = [re.match(r"((?:[^.]+\.\d+\.)*[^.]+)\.\d+\.", n) for n in names]
+            if names and p.endswith(".json") and sum(map(bool, deep)) * 2 > len(names):      # lists, maybe in lists: the inmost are the things
+                under = re.sub(r"\.\d+(?=\.|$)", ".*", max((d[1] for d in deep if d), key=lambda x: x.count(".")))
+                kind(re.sub(r"s$", "", re.sub(r"ies$", "y", under.rpartition(".")[2])), p, "entry")
+                out.append(f"under = {json.dumps(under)}")
+                continue
+            groups: dict[str, set[str]] = {}
+            for n in names:
+                a, _, b = n.partition(".") if p.endswith(".json") else n.rpartition(".")
+                groups.setdefault(a, set()).add(b)
+            entries = len(groups) > 1 and len(set.intersection(*groups.values()) - {""}) > 0
+            kind(Path(p).stem, p, "entry" if entries else "value")
+    out += ["", "# [moments.win]", '# says = "What the player sees and hears when they win"', '# also = ["victory"]',
+            '# where = ["path/to/file:function", "path/to/scene.tscn"]', "", "# [actions.play]", '# says = "Start the game"', '# run = ["$GODOT", "--path", "."]', "# seconds = 20"]
+    return "\n".join(out)
+
+
+if __name__ == "__main__":
+    import parts
+    sys.stdout.reconfigure(encoding="utf-8")
+    p = parts.Project(Path(sys.argv[1])).refresh()
+    if "--retro" not in sys.argv:
+        print(draft(p))
+        sys.exit()
+    done = p.root / ".claude" / "trails" / "tasks.json"
+    before = (p.root / NAME).read_bytes().decode("utf-8")
+    after, why = retro(p, json.loads(done.read_text("utf-8")) if done.exists() else [])
+    after = after.replace("\n", "\r\n") if "\r\n" in before else after
+    print("\n".join(why) or "Nothing to correct.")
+    print("\n".join(difflib.unified_diff(before.splitlines(), after.splitlines(), NAME, NAME, lineterm="", n=1)))
+    if "--apply" in sys.argv:
+        (p.root / NAME).write_bytes(after.encode("utf-8"))

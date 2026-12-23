@@ -53,8 +53,8 @@ def talk(c, *messages):
         c.server = subprocess.Popen([sys.executable, str(ROOT / "parts.py")], cwd=c.root, env=c.env, text=True, encoding="utf-8",
                                     stdin=subprocess.PIPE, stdout=subprocess.PIPE)
         hello = talk(c, {"method": "initialize", "params": {"protocolVersion": "2025-06-18"}})
-        assert hello["result"]["capabilities"] == {"tools": {}}
-        assert {t["name"] for t in talk(c, {"method": "tools/list"})["result"]["tools"]} == {"about", "look", "change"}
+        assert hello["result"]["capabilities"] == {"tools": {}, "prompts": {}}
+        assert {t["name"] for t in talk(c, {"method": "tools/list"})["result"]["tools"]} >= {"about", "look", "change"}
     for m in messages:
         c.server.stdin.write(json.dumps({"jsonrpc": "2.0", "id": 1, **m}) + "\n")
         c.server.stdin.flush()
@@ -179,11 +179,11 @@ def _(c):
 def _(c):
     config = json.loads(open(c.args[c.args.index("--mcp-config") + 1], encoding="utf-8").read())
     assert config["mcpServers"]["project"]["args"][0].endswith("parts.py") and "--strict-mcp-config" not in c.args
-    assert c.args[c.args.index("--allowedTools") + 1] == "mcp__project__about,mcp__project__look"
+    assert c.args[c.args.index("--allowedTools") + 1] == "mcp__project__about,mcp__project__look,mcp__project__things"
 
 
 @then("changing files with it still has to be allowed")
-def _(c): assert "mcp__project__change" not in " ".join(c.args)
+def _(c): assert "mcp__project__change" not in " ".join(c.args) and "mcp__project__set" not in " ".join(c.args)
 
 
 @given("the project has an MCP server of its own")

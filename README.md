@@ -119,6 +119,51 @@ searched. How often one of five guesses was a file the commit changed:
 
 Check your own project first; it starts no session: `uv run bench/replay.py PATH/TO/PROJECT`
 
+## The game as software with an MCP of its own
+
+An engine's MCP server knows the engine: scenes, nodes, run, stop. It does not know your game, so every fresh session finds its
+way through it again. `game.toml`, in your project, says what the game is **as its players know it**, and this repo's MCP server
+gives that to a session, next to the engine's own server.
+
+```toml
+[moments.door_opens]                                  # something the player goes through
+says = "The door slides open and the way on lights up"
+also = ["exit", "way out"]                            # other words people use for it
+reach = "hold right for 3 seconds from the start"     # how to get there, for a person or the engine's tools
+where = ["core/door.gd:open_door", "core/room.tscn"]  # what makes it happen
+values = ["timing:fade.*"]                            # what tunes it
+
+[things.timing]                                       # a kind of thing the game is made of
+says = "How long something takes, in seconds"
+files = "data/timing.json"
+each = "value"                                        # or "entry", or "file" for one thing in each file
+
+[actions.play_level]                                  # something the game can do: becomes a tool
+says = "Start the game at a level"
+run = ["$GODOT", "--path", ".", "--", "--level", "{level}"]
+args = { level = "level" }                            # only names of things of that kind are let through
+```
+
+Start a session with it: `lean.py run --parts`, from your game's folder as shown above. Then "the exit is hard to see" leads to that moment, how to get there, its
+numbers and its code. The tools are `about`, `look`, `change`, `things`, `set` (changes one value, checks its type, runs the tests
+that cover it) and one for each action. Reading needs no permission; `set`, `change` and actions ask, as always. An action runs the
+program that `game.toml` names, so read a stranger's `game.toml` before you allow one.
+
+**Writing it.** You need not start from nothing:
+
+- `/mcp__project__explore` has a session play the game through your engine's MCP server, then write the moments from what it saw.
+- `uv run game.py PROJECT` prints the kinds of thing it can guess from your content files.
+
+**Keeping it right.** With trails on, each finished task leaves what was asked and where it ended up. `uv run game.py PROJECT
+--retro` turns that into corrections, without a model: words that two or more tasks used for a moment that did not know them, places
+that tasks ended up in, and places that are gone. It shows a diff; `--apply` writes it. It never changes the file by itself, as a
+wrong entry would mislead every later session.
+
+**What has been tried.** On one small TIC-80 game with that engine's MCP server, a Sonnet session played it and wrote 11 moments
+for $0.18, then corrected the names it had got wrong for $0.07. The times it gave for two of them were checked against the game and
+held. A single small change to that game cost about the same with and without this ($0.035 and $0.030, one run each), so no saving is
+claimed. The retro is tested only on made-up tasks. It has not been tried with a Godot or Unity MCP server.
+
 ## Results
 
 This repo's own scripts, December 2026: the same 8 tasks for every setup, run side by side, one session each, Sonnet 5.5.
@@ -167,6 +212,9 @@ read. 14 of 16 runs passed; both misses set the right value and also made a refa
 - **Claude Code's own system prompt is left alone.** Replacing it saved a little more in our tests, but it drops guidance
   on risky commands and any system prompt you have customized.
 - **The test list is a text match.** It says which tests mention a file, not which ones fully cover it.
+- **`run --brief` is off for a reason.** It sends the parts of the code that match along with each request. It cost 19% less on
+  6 bugs of one project and 15% less on 10 bugs of another, but there the range ran from 28% less to 6% more, and the typical
+  run cost slightly more. Try it on your project before you keep it.
 - **What did not help here:** a full map of the code, an index file, notes in every folder, and headers in
   every script. Ten lines of vocabulary did as well or better.
 

@@ -42,6 +42,8 @@ DEFINES = re.compile(r"^\s*(?:(?:export|default|async|static|public|private|prot
 C_LIKE = re.compile(r"^[A-Za-z_][\w\s*&:<>,~]*?\b(\w+)\s*\([^;]*$")      # int main(int argc, ...  with no indent
 TIMES = "\u00d7"
 RARE = 0.02      # a word that at most this share of commits use says enough on its own
+CHANGES = re.compile(r"(?:^|_)(?:add|change|create|delete|edit|modify|remove|rename|save|set|update|write)(?:_|$)")    # an MCP tool's name
+TASKS = 100             # finished tasks kept for the retro
 SWEEP = 12       # a commit that touches more files than this says little about any of them
 
 
@@ -255,7 +257,7 @@ def config() -> dict:
 
 def places_in(text: str, root: Path, cwd: str) -> list[tuple[str, str]]:
     """(path, name) of the files a text names, however it writes them: full or relative, / or \\, Class::name or name."""
-    text = re.sub(r"\\+", "/", text)
+    text = re.sub(r"\\+", "/", text).replace("res://", "")
     # one folder can have two names (/var and /private/var on a Mac), so the session's own name for it counts too
     for full in {root.as_posix(), root.resolve().as_posix()} | ({Path(cwd).as_posix()} if cwd and Path(cwd).resolve() == root.resolve() else set()):
         text = re.sub(re.escape(full) + "/", "", text, flags=re.I)
@@ -264,6 +266,8 @@ def places_in(text: str, root: Path, cwd: str) -> list[tuple[str, str]]:
 
 def note_tool(s: dict, event: dict, root: Path) -> None:
     inp = event.get("tool_input") or {}
+    if (tool := event.get("tool_name", "")).startswith("mcp__") and CHANGES.search(tool.rsplit("__", 1)[-1]):
+        s["edited"] += [p for p, _ in places_in(json.dumps(inp, ensure_ascii=False), root, event.get("cwd", "")) if not own(p)][:20]
     if not inp.get("file_path"):       # a search or a command: the files it named count as looked at
         said = json.dumps([inp, event.get("tool_response", "")], ensure_ascii=False)[:20000]
         s["seen"] += list(dict.fromkeys(p for p, _ in places_in(said.replace("\\n", " "), root, event.get("cwd", ""))))[:20]
@@ -306,6 +310,10 @@ def finish(s: dict, answer: str, root: Path, cwd: str, cfg: dict) -> None:
         new = HERE / "MAP.new"
         new.write_text(write_map(fold(rows, s["request"], places, date.today().isoformat(), cfg)), "utf-8", newline="\n")
         new.replace(m)
+        if (root / "game.toml").exists():       # for game.py --retro: the last tasks, what was asked and where it ended up
+            t = HERE / "tasks.json"
+            kept = json.loads(t.read_text("utf-8")) if t.exists() else []
+            t.write_text(json.dumps((kept + [{"request": s["request"], "places": places}])[-TASKS:], ensure_ascii=False, indent=1), "utf-8")
     finally:
         lock.unlink(missing_ok=True)
 

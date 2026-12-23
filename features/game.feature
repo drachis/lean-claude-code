@@ -1,0 +1,177 @@
+Feature: The game as software with an MCP of its own
+  A game.toml in the project says what the game is made of and what it can do. Those become tools, in the game's own words.
+  The engine's MCP server stays what it is: this one knows the game, that one knows the editor.
+
+  Background:
+    Given a small game with two systems, a level file and a scene
+    And its game.toml declares levels, enemies, timings and the action "play_level"
+
+  Scenario: What the game is made of
+    When the session asks for things
+    Then it is told "level (1): A level of the game"
+    And it is told "enemy (2): Something that chases the player"
+    And it is told "play_level"
+
+  Scenario: What the player goes through comes first
+    When the session asks for things
+    Then the first line it is told is "moment door_opens: The door slides open and the way on lights up"
+
+  Scenario: A moment, from what the player sees down to the code
+    When the session asks for the "moment" called "door_opens"
+    Then it is told these in order
+      | text                                                   |
+      | The door slides open and the way on lights up          |
+      | tuned by timing fade.length = 0.25                     |
+      | lives in core/door.gd:7 (open_door)                    |
+      | for the engine's tools: scene res://core/room.tscn     |
+      | tests: tests/test_door.gd                              |
+
+  Scenario Outline: Asked in a player's words
+    When the session asks about "<ask>"
+    Then the first line it is told is "<answer>"
+
+    Examples:
+      | ask                                     | answer                                                    |
+      | the way out should appear faster        | door_opens: The door slides open and the way on lights up |
+      | make it nicer when the door opens       | door_opens: The door slides open and the way on lights up |
+      | players miss the exits                  | door_opens: The door slides open and the way on lights up |
+
+  Scenario: A moment is the whole answer
+    When the session asks about "make it nicer when the door opens"
+    Then it is not told "class RoomDoor"
+    And it is told "ask about a file, function or constant by name"
+
+  Scenario: Code words still lead to the code
+    When the session asks about "watch"
+    Then it is not told "door_opens"
+
+  Scenario: A moment whose code has moved says so
+    Given the function "open_door" is renamed to "slide_door"
+    When the session asks for the "moment" called "door_opens"
+    Then it is told "core/door.gd:open_door: NOT THERE ANY MORE"
+
+  Scenario: One wrong name does not take the other moments away
+    Given door_opens is said to be tuned by "constant:fade.length"
+    When the session asks for things
+    Then it is told "moment door_opens"
+    And it is told "To correct in game.toml:"
+    And it is told "NO KIND OF THING 'constant'"
+
+  Scenario: The things of one kind
+    When the session asks for things of kind "enemy"
+    Then it is told "goblin: health = 3, speed = 1.5"
+    And it is told "ogre: health = 9"
+
+  Scenario: One thing, and how it connects
+    When the session asks for the "enemy" called "goblin"
+    Then it is told "health = 3  (data/enemies.json:2)"
+    And it is told "data/enemies.json is read by core/spawner.gd"
+
+  Scenario: Things in lists inside lists go by their own names
+    Given the game has worlds with stages inside, declared as "stage" under "worlds.*.stages"
+    When the session asks for things of kind "stage"
+    Then it is told "Meadow: name"
+    And it is told "Cellar: name"
+    When the session sets "coins" of the "stage" called "Cellar" to 7
+    Then it is told "coins: 2 -> 7  (data/worlds.json:3)"
+
+  Scenario: A game that keeps its numbers in the code
+    Given the game has "cart.lua" with the numbers of its "rule" things
+    When the session sets "value" of the "rule" called "LIVES" to 5
+    Then it is told "value: 3 -> 5  (cart.lua:2)"
+    And "cart.lua" still says "-- boats you can lose"
+    When the session asks for things of kind "rule"
+    Then it is told "BOATS: (180, 80)"
+    When the session sets "value" of the "rule" called "BOATS" to 5
+    Then it is refused with "not a single value: use change()"
+
+  Scenario: Changing a value touches only that value
+    When the session sets "health" of the "enemy" called "goblin" to 5
+    Then "data/enemies.json" differs only by "3" becoming "5"
+    And it is told "health: 3 -> 5"
+    And the tests ran once, with "tests/test_spawner.gd"
+
+  Scenario: A value in an engine's own file format
+    When the session sets "value" of the "timing" called "fade.length" to 0.4
+    Then it is told "0.25 -> 0.4"
+    And "data/timing.cfg" differs only by "0.25" becoming "0.4"
+
+  Scenario Outline: A change that would break the data is refused
+    When the session sets "<key>" of the "<kind>" called "<name>" to <value>
+    Then it is refused with "<says>"
+    And no file has changed
+
+    Examples:
+      | kind   | name   | key    | value  | says                    |
+      | enemy  | goblin | health | "lots" | is a number             |
+      | enemy  | goblin | armour | 2      | health, speed           |
+      | enemy  | dragon | health | 2      | goblin, ogre            |
+      | weapon | sword  | damage | 2      | level, enemy, timing    |
+
+  Scenario: The game's own action is a tool
+    When the session calls "play_level" with level "one"
+    Then it is told "playing one"
+    And it is told "Next: look at it with the engine's run_project"
+
+  Scenario Outline: An action only takes what the game has
+    When the session calls "play_level" with level "<level>"
+    Then it is refused with "one"
+
+    Examples:
+      | level        |
+      | nine         |
+      | one; rm -rf  |
+      | --quit       |
+
+  Scenario: A new thing is there at once
+    When a level "two" is added to the game
+    And the session calls "play_level" with level "two"
+    Then it is told "playing two"
+
+  Scenario: A mistake in game.toml is said, and the other tools go on
+    Given game.toml has a mistake in it
+    When the session asks for things
+    Then it is refused with "game.toml"
+    And the session can still ask about "open_door"
+
+  Scenario: Without game.toml there are only the project tools
+    Given the game has no game.toml
+    Then the tools are "about, look, change, things"
+    When the session asks for things
+    Then it is refused with "there is no game.toml yet"
+
+  Scenario: A first game.toml is drafted from the project
+    Given the game has no game.toml
+    When I ask for a draft
+    Then the draft has the kinds "enemies, timing" and is valid
+
+  Scenario: Playing the game to learn it is a prompt a person can pick
+    Then the server offers the prompt "explore", which says "Play before you read any code"
+
+  Scenario: Finished tasks teach a moment the words people use
+    Given these tasks were finished
+      | request                                | ended up in              |
+      | the gate is too slow                   | core/door.gd:open_door   |
+      | players miss the gate                  | core/door.gd:open_door   |
+      | a sparkle there would help             | core/door.gd:open_door   |
+    When I run the retro
+    Then it proposes "also + 'gate', from 2 tasks"
+    And it does not propose "sparkle"
+    And game.toml has not changed
+    When I run the retro and apply it
+    Then game.toml differs only in the line starting "also"
+    And asking about "gate" now leads to "door_opens"
+
+  Scenario: Tasks that a moment led astray add the place they ended up in
+    Given these tasks were finished
+      | request                       | ended up in                |
+      | the exit is hard to see       | core/spawner.gd:spawn_all  |
+      | make the way out brighter     | core/spawner.gd:spawn_all  |
+    When I run the retro
+    Then it proposes "where + 'core/spawner.gd:spawn_all', from 2 tasks"
+
+  Scenario: What was done through an engine's MCP leaves a trail too
+    Given a session with trails asked "Make the exit portal glow brighter"
+    When it uses the engine tool "mcp__godot__save_scene" on "res://core/room.tscn"
+    And the session ends
+    Then the map leads from "portal" to "core/room.tscn"
