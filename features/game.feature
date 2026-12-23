@@ -233,4 +233,21 @@ Feature: The game as software with an MCP of its own
     Given the project turns the lean plugin on
     When I set the project up with trails
     Then there are no hooks in the project's settings
+    And ToolSearch stays on, as the plugin's tools may load through it
     And the plugin's "prompt" hook makes the project's trails
+
+  Scenario: The retro says how to start when nothing has been remembered
+    When I run the retro
+    Then it proposes "Nothing is remembered here yet"
+    And it proposes "--remember"
+
+  Scenario: Remembering can be turned on without the cheaper-sessions setup
+    When I turn remembering on
+    Then the plugin's "prompt" hook makes the project's trails
+    And git shows only the settings of the trails
+    And no other setting of the project has changed
+
+  Scenario: What was asked stays out of git, even in a trails folder made by hand
+    Given an empty trails folder made by hand
+    Then the plugin's "prompt" hook makes the project's trails
+    And git shows only the settings of the trails

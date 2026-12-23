@@ -251,6 +251,18 @@ def name_at(text: str, at: int) -> str:
     return ""
 
 
+def begin(root: Path) -> None:
+    """Makes the folder that turns trails on, with its settings. What it remembers is kept out of git from the start."""
+    folder = root / ".claude" / "trails"
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / ".gitignore").write_text("# The map holds words from your requests, so only the settings go in git.\n*\n"
+                                       "!.gitignore\n!config.json\n", "utf-8", newline="\n")
+    if not (folder / "config.json").exists():
+        commits = subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=root, capture_output=True, text=True).stdout
+        (folder / "config.json").write_text(json.dumps({**DEFAULTS, "cap_lines": 200 if int(commits or 0) > 1000 else 40}, indent=2) + "\n",
+                                            "utf-8", newline="\n")
+
+
 def config() -> dict:
     f = HERE / "config.json"
     return {**DEFAULTS, **(json.loads(f.read_text("utf-8")) if f.exists() else {})}
@@ -328,6 +340,8 @@ def main() -> None:
     if not (root / ".claude/trails").is_dir():     # the folder and not a file in it: a branch without the settings keeps the memory
         return
     HERE = root / ".claude" / "trails"
+    if not (HERE / ".gitignore").exists():
+        begin(root)
     cfg = config()
     session = HERE / f"session-{re.sub(r'[^A-Za-z0-9-]', '', str(event.get('session_id', '')))}.json"
     if mode == "check":

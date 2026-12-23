@@ -106,13 +106,8 @@ def install_trails(root: Path) -> None:
     Python by its full path, whatever a shell would find. Run setup again after moving this repo."""
     import trails
     folder = root / ".claude" / "trails"
-    folder.mkdir(parents=True, exist_ok=True)
+    trails.begin(root)
     (folder / "trails.py").unlink(missing_ok=True)      # earlier versions put a copy of the program there
-    (folder / ".gitignore").write_text("# The map holds words from your requests, so only the settings go in git.\n*\n"
-                                       "!.gitignore\n!config.json\n", "utf-8", newline="\n")
-    if not (folder / "config.json").exists():
-        commits = subprocess.run(["git", "rev-list", "--count", "HEAD"], cwd=root, capture_output=True, text=True).stdout
-        write_rules(folder / "config.json", {**trails.DEFAULTS, "cap_lines": 200 if int(commits or 0) > 1000 else 40})
     python, code = Path(sys.executable).as_posix(), Path(trails.__file__).as_posix()   # not resolved: a venv's is a link
     tried = subprocess.run([python, "-I", code, "check"], input=json.dumps({"cwd": str(root)}), capture_output=True, text=True,
                            env={k: v for k, v in os.environ.items() if k != "CLAUDE_PROJECT_DIR"})
@@ -160,7 +155,7 @@ def has_mcp(root: Path) -> bool:
             return {}
     mine = servers(Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json")
     here = mine.get("projects", {}).get(root.as_posix()) or mine.get("projects", {}).get(str(root)) or {}
-    return any(x.get("mcpServers") for x in (servers(root / ".mcp.json"), mine, here))
+    return has_plugin(root) or any(x.get("mcpServers") for x in (servers(root / ".mcp.json"), mine, here))
 
 
 def setup(root: Path, command: str, keep: list[str], local: bool, dry: bool, trails: bool) -> None:
@@ -196,7 +191,7 @@ def setup(root: Path, command: str, keep: list[str], local: bool, dry: bool, tra
     elif mine.exists():
         write_rules(mine, without_trails(read_rules(mine)))
     if "## Words" not in new:
-        print("Next: add a short '## Words' list to CLAUDE.md (see the README).")
+        print("Next: add a short '## Words' list to CLAUDE.md (see docs/cheaper-sessions.md).")
 
 
 def claude() -> str:

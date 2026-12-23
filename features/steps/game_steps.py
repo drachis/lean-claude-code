@@ -362,3 +362,30 @@ def _(c):
 def _(c, mode):
     done = plugin_hook(c, mode)
     assert done.returncode == 0 and list((c.root / ".claude/trails").glob("session-*.json")), done
+
+
+@then("ToolSearch stays on, as the plugin's tools may load through it")
+def _(c): assert "WebFetch" in rules(c)["permissions"]["deny"] and "ToolSearch" not in rules(c)["permissions"]["deny"]
+
+
+@when("I turn remembering on")
+def _(c):
+    c.before = snapshot(c)
+    c.done = sh(c, sys.executable, ROOT / "game.py", c.root, "--remember")
+    assert c.done.returncode == 0, c.done
+
+
+@given("an empty trails folder made by hand")
+def _(c): (c.root / ".claude/trails").mkdir(parents=True)
+
+
+@then("git shows only the settings of the trails")
+def _(c):
+    seen = {row[3:] for row in git(c, "status", "--porcelain", "-uall").splitlines() if "trails" in row}
+    assert seen <= {".claude/trails/.gitignore", ".claude/trails/config.json"} and ".claude/trails/.gitignore" in seen, seen
+
+
+@then("no other setting of the project has changed")
+def _(c):
+    now = {p: b for p, b in snapshot(c).items() if not p.startswith(".claude/trails/")}
+    assert now == {p: b for p, b in c.before.items() if not p.startswith(".claude/trails/")}

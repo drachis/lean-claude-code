@@ -1,0 +1,77 @@
+# What we measured
+
+[Back to the README](../README.md)
+
+## Cheaper sessions
+
+This repo's own scripts, December 2026: the same 8 tasks for every setup, run side by side, one session each, Sonnet 5.5.
+Six tasks were small edits and two were questions about the code. Figures are means per task.
+
+| setup | passed | $ est. | input tokens | output tokens | $ against raw |
+|---|---|---|---|---|---|
+| `raw`: Claude Code as it comes, no `CLAUDE.md` | 8/8 | $0.090 | 172k | 685 | |
+| `notrails`: the files, without trails | 8/8 | $0.038 | 46k | 756 | -57% |
+| `lean`: the files and trails, as setup installs them | 8/8 | $0.035 | 43k | 682 | -61% |
+| `lean@fast`: and `lean.py run` | 8/8 | $0.025 | 45k | 628 | -72% |
+| `lean@max`: and `--three-tools` | 8/8 | $0.021 | 34k | 443 | -77% |
+
+Two rounds before it, without trails, gave -60% and -62% for the files and -75% and -76% with `lean.py run`, with every run
+passing. The gap between `lean` and `notrails` is too small to call with one run each.
+
+Input counts cached tokens too. MCP servers were off in every setup. With one run each, small gaps mean little. Sessions
+ran close together, so they shared warm caches; a session on its own gains less from the 5-minute cache.
+
+Earlier rounds, with a hand-tuned version of the same files on the same 8 tasks, came out alike: raw $0.102 (48 runs, 46
+passed), files $0.031 (16 of 16). Raw ran in earlier rounds than the others there.
+
+**Is the work as good?** The checks only see whether the requested change was made, so we also looked further:
+
+- In the last two rounds lean sessions ran tests after 35 of 42 edits, raw ones after 2 of 12. In earlier
+  rounds raw always ran them and the lean setups did in 10 to 12 of 12 runs. `bench/tested.py` counts this.
+- We read the edits of an earlier round side by side. They matched, except on a task that added a keyboard shortcut:
+  raw also fixed a side effect (the key would press the last button clicked) and the lean setups did not. Over all
+  rounds raw caught it in 2 of 9 runs, and lean setups once in many more. Review the result as you would any change.
+- Time is not a clear gain: lean sessions spent less time in the model, but several ran tests that raw skipped.
+
+**One larger task,** a change across two systems, varied too much to give a saving: raw cost $0.20 and $0.23, the files
+alone $0.09, $0.09, $0.21 and $0.35.
+
+**Haiku 5.5** with the files and the 5-minute cache cost $0.003 a task and read 95k tokens, more than twice what Sonnet
+read. 14 of 16 runs passed; both misses set the right value and also made a refactor nobody asked for.
+
+## The game's own MCP
+
+On one small TIC-80 game with that engine's MCP server, a Sonnet session played it and wrote 11 moments
+for $0.18, then corrected the names it had got wrong for $0.07. The times it gave for two of them were checked against the game and
+held. On a larger Godot game, with Coding-Solo/godot-mcp and a helper to press buttons and take pictures, it wrote 8 moments for
+$0.32 before it ran out of usage. Eight real playtest notes on that game were then looked up: its draft led to the right moment for 2,
+one written by hand for 3. So treat a draft as a start. A single small change to the TIC-80 game cost about the same with and without
+all this ($0.035 and $0.030, one run each), so no saving is claimed. It has not been tried with a Unity MCP server, or by a team.
+
+Trails have [numbers of their own](trails.md).
+
+## Measure it on your project
+
+Commit the setup on a branch of its own (here `lean`), write a few tasks with checks as in
+[bench/tasks.example.json](../bench/tasks.example.json), then:
+
+```
+uv run bench/bench.py my_tasks.json --project PATH/TO/PROJECT --raw main --lean lean --out runs/r1
+uv run bench/view.py
+```
+
+The first prints a table. The second serves charts at http://127.0.0.1:8770, with every run turn by turn; the page
+loads Vega-Lite and Pico.css from a CDN.
+
+- **The setups** are `raw`, `lean`, `lean@fast` (as `lean.py run`), `lean@max` (and `--three-tools`) and `notrails` (`lean`
+  without trails). Commit the branch with `setup --no-trails`: the bench gives each copy trails of its own.
+- **It spends real usage:** tasks × setups × `--reps` sessions. Start with 3 tasks and `--reps 1`. If you reach a
+  limit it stops, and the same command carries on later.
+- **Sessions run commands without asking.** They work in copies of the project, but are not sandboxed, so only use
+  tasks you trust.
+- **If `.claude/` is in your `.gitignore`,** add the settings with `git add -f`, or the copies will not have them.
+- **It only compares like with like:** the table covers just the tasks that every setup finished. Look at how many passed before
+  you look at the cost.
+
+Checks a task can have: `reply_has` (words in the answer), `file_has` (a pattern in a file), `unchanged` (no file
+touched) and `command` (has to exit with 0).

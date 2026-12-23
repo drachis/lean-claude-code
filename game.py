@@ -32,6 +32,7 @@ on different branches do not meet in one file. This program does not: it is inst
     game.py PROJECT --check         says what is wrong in .game/, such as a moment whose code has moved; fails if anything is
     game.py PROJECT --retro         compares what finished tasks were asked with where they ended up, and shows the corrections
                                     that follow as a diff; with --apply it makes them
+    game.py PROJECT --remember      has the plugin remember what tasks were asked and where they ended up, for the retro
 The explore skill has a session play the game and write the moments from what it saw.
 """
 
@@ -467,7 +468,13 @@ def main() -> int:
         wrong = Game(p).problems()
         print("\n".join(wrong) or f"{NAME}/ is right")
         return bool(wrong)
+    if "--remember" in how:
+        trails.begin(p.root)
+        print("From now on .claude/trails/ remembers what you ask and where it ends up. Only you have it: git ignores it.")
+        return 0
     if "--retro" in how:
+        if not (p.root / ".claude/trails").is_dir():
+            print("Nothing is remembered here yet, so there is nothing to learn from. To start, run this again with --remember.")
         done = p.root / ".claude" / "trails" / "tasks.json"
         texts, why = retro(p, json.loads(done.read_text("utf-8")) if done.exists() else [])
         print("\n".join(why) or "Nothing to correct.")
