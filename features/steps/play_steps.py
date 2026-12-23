@@ -8,7 +8,8 @@ from pathlib import Path
 from behave import given, then, when
 
 import play
-from steps import ROOT, sh
+from parts_steps import talk
+from steps import ROOT, git, sh
 
 
 def files(folder):
@@ -163,3 +164,33 @@ def _(c):
         assert Path(play.godot()).name == "Godot_v4.exe", play.godot()
     finally:
         os.environ.pop("GODOT") if had["GODOT"] is None else os.environ.update(GODOT=had["GODOT"])
+
+
+def busy(c, seconds):
+    os.environ["LEAN_PLAY_HOME"], old = c.env["LEAN_PLAY_HOME"], os.environ.get("LEAN_PLAY_HOME")
+    try:
+        f = play.home(c.root.resolve())
+    finally:
+        os.environ.pop("LEAN_PLAY_HOME") if old is None else os.environ.update(LEAN_PLAY_HOME=old)
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.with_name(f.name + ".busy").write_text(str(time.time() + seconds), "utf-8")
+
+
+@given("another session is playing the game for 40 more seconds")
+def _(c): busy(c, 40)
+
+
+@given("another session was playing the game until 1 second ago")
+def _(c): busy(c, -1)
+
+
+@when('the session plays "{steps}"')
+def _(c, steps):
+    git(c, "init", "-q")
+    answer = talk(c, {"method": "tools/call", "params": {"name": "play", "arguments": {"steps": steps.replace("; ", "\n")}}})["result"]
+    c.told, c.refused = answer["content"][0]["text"], answer.get("isError", False)
+    c.shown = [x for x in answer["content"] if x["type"] == "image"]
+
+
+@then("it is shown {n:d} picture")
+def _(c, n): assert len(c.shown) == n and c.shown[0]["mimeType"] == "image/jpeg" and c.shown[0]["data"]

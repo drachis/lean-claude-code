@@ -136,6 +136,11 @@ Feature: The game as software with an MCP of its own
     And it is told "level (1)"
     And the session can still ask about "open_door"
 
+  Scenario: An action cannot take the name of a tool that is there already
+    Given the game's action is called "set"
+    When the session asks for things
+    Then it is told ".game/actions/set.toml: an action cannot be called set"
+
   Scenario: Without a .game folder there are only the project tools
     Given the game has no .game folder
     Then the tools are "about, look, change, things"

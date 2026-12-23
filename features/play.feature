@@ -36,6 +36,29 @@ Feature: A session plays a Godot game: it presses things and sees pictures
     When the game is played afresh with "1 look"
     Then the play report mentions "run 1"
 
+  Scenario: One run of a game at a time
+    Given another session is playing the game for 40 more seconds
+    When the game is played with "1 look"
+    Then the play report mentions "being played by another session"
+
+  Scenario: A run that was cut off does not keep the game busy for ever
+    Given another session was playing the game until 1 second ago
+    When the game is played with "1 look"
+    Then the play report mentions "run 1"
+
+  Scenario: A session plays through the game's own MCP server
+    When the session plays "1 look; 2 shot"
+    Then it is told "window 1280x720"
+    And it is shown 1 picture
+
+  Scenario: What went wrong is said to the session
+    When the session plays "1 jump"
+    Then it is refused with "cannot read step line 1"
+
+  Scenario: Only a Godot project offers it
+    Given the folder has no project.godot
+    Then the tools are "about, look, change, things"
+
   Scenario: The same error is told once
     Given the game prints the same engine error twice
     When the game is played with "1 look"

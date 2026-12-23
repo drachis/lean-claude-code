@@ -20,6 +20,7 @@ found by matching names in the text, not by running or compiling the code, so th
 
 from __future__ import annotations
 
+import base64
 import json
 import math
 import os
@@ -34,6 +35,7 @@ from pathlib import Path
 
 import game
 import lean
+import play
 import trails
 
 CONTENT = {".json", ".ruleset", ".tscn", ".tres", ".cfg", ".ini", ".toml", ".godot"}
@@ -491,7 +493,7 @@ def split(text: str) -> list[str]:
 
 def tool(name: str, says: str, needs: list[str], /, **args: dict) -> dict:
     return {"name": name, "description": says, "inputSchema": {"type": "object", "properties": args, "required": needs},
-            "annotations": {"readOnlyHint": name != "change", "openWorldHint": False}}
+            "annotations": {"readOnlyHint": name not in ("change", "play"), "openWorldHint": False}}
 
 
 TOOLS = [
@@ -511,7 +513,19 @@ def tools(project: Project) -> list[dict]:
     if not game.exists(project.root):
         return TOOLS + [tool("things", f"What this game is made of, as its players know it. {game.NAME}/ says nothing yet: call this once you have "
                              "written something there.", [], kind={"type": "string"}, name={"type": "string"})]
-    return TOOLS + [t for t in game.Game(project).tools() if t["name"] not in {"about", "look", "change"}]
+    return TOOLS + game.Game(project).tools()
+
+
+PLAY = tool("play", "Play this Godot game for a moment and see it: press things, take pictures, get the engine's errors. The window stays out "
+            "of the person's way, and their saves are not touched; progress is kept from one run to the next. steps has one on each line, "
+            "each after its time in seconds: 1 look (the texts and buttons on the screen, and where), 1.5 click 300 200, 2 move 300 200, "
+            "2.5 key Escape, 3 key Right 1.5 (held that long), 5 shot (a picture, at most 6).", ["steps"], steps={"type": "string"},
+            fresh={"type": "boolean", "description": "start without saved progress"}, seconds={"type": "number", "description": "stop it after this long, 60 if not given, 300 at most"})
+
+
+def played(project: Project, args: dict) -> list[dict]:
+    report, pictures = play.play(project.root, str(args.get("steps", "")), bool(args.get("fresh")), int(min(300, args.get("seconds") or 60)))
+    return [{"type": "text", "text": report}] + [{"type": "image", "data": base64.b64encode(p).decode(), "mimeType": "image/jpeg"} for p in pictures]
 
 
 def of_the_game(project: Project, name: str, args: dict) -> str:
@@ -542,6 +556,8 @@ def call(project: Project, name: str, args: dict) -> dict:
             text = project.look(args.get("places") or [], args.get("find") or "")
         elif name == "change":
             text = project.change(args.get("edits") or [])
+        elif name == "play" and (project.root / "project.godot").exists():
+            return {"content": played(project, args)}
         elif name == "things" and not game.exists(project.root):
             raise Refused(f"{game.NAME}/ says nothing yet: the explore skill has a session play the game and write it")
         elif game.exists(project.root):
@@ -549,7 +565,7 @@ def call(project: Project, name: str, args: dict) -> dict:
         else:
             raise Refused(f"no tool {name!r}")
         return {"content": [{"type": "text", "text": text}]}
-    except (Refused, game.Mistake) as e:
+    except (Refused, game.Mistake, play.CannotPlay) as e:
         return {"content": [{"type": "text", "text": str(e)}], "isError": True}
     except Exception as e:      # the server has to outlive one bad call
         return {"content": [{"type": "text", "text": f"{type(e).__name__}: {e}"}], "isError": True}
@@ -580,7 +596,7 @@ def serve(project: Project) -> None:
         elif ask == "prompts/get" and params.get("name") == "explore":
             answer["result"] = {"messages": [{"role": "user", "content": {"type": "text", "text": game.explore()}}]}
         elif ask == "tools/list":
-            answer["result"] = {"tools": tools(project)}
+            answer["result"] = {"tools": tools(project) + ([PLAY] if (project.root / "project.godot").exists() else [])}
         elif ask == "tools/call":
             answer["result"] = call(project, params.get("name", ""), params.get("arguments") or {})
         elif ask == "ping":

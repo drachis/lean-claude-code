@@ -57,6 +57,7 @@ WORDS = f"{NAME}/words.txt"
 PARTS = {"moments": "moment", "things": "kind of thing", "actions": "action"}
 EACH = ("file", "entry", "value")
 MOST = 60
+TOOLS = ("about", "look", "change", "things", "set", "play")       # what the server offers already
 CONSTANT = re.compile(r"""(?:(?:export|const|static|local|var|let|@export)\s+)*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)\s*(?::\s*\w*\s*)?=\s*"""
                       r"""((?:"[^"]*"|[^"\#;])+?)\s*(?:;|\#|--|//|$)""", re.X)
 
@@ -113,7 +114,9 @@ class Game:
         if not all(isinstance(m.get(k, []), list) and all(isinstance(x, str) for x in m.get(k, [])) for k in ("also", "where", "values")):
             raise ValueError("also, where and values are lists of texts")
 
-    def action_ok(self, _: str, a: dict) -> None:
+    def action_ok(self, name: str, a: dict) -> None:
+        if name in TOOLS:
+            raise ValueError(f"an action cannot be called {name}, as there is a tool of that name: call it, say, {name}_game")
         run = a.get("run")
         if not isinstance(run, list) or not run or not all(isinstance(x, str) for x in run):
             raise ValueError("it needs run as a list of texts")

@@ -389,3 +389,7 @@ def _(c):
 def _(c):
     now = {p: b for p, b in snapshot(c).items() if not p.startswith(".claude/trails/")}
     assert now == {p: b for p, b in c.before.items() if not p.startswith(".claude/trails/")}
+
+
+@given('the game\'s action is called "{name}"')
+def _(c, name): (c.root / ".game/actions/play_level.toml").rename(c.root / f".game/actions/{name}.toml")

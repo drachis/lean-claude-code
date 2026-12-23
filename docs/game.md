@@ -57,9 +57,14 @@ Then "the exit is hard to see" leads to that moment, how to get there, its numbe
 asks before it uses them, as for any MCP server; allow the reading ones to be asked less. An action runs the program its file names,
 so read a stranger's `.game/actions/` before you allow one.
 
+**In a Godot project there is one more: `play`.** Many engine MCP servers can start the game but not press anything or show it. `play` clicks,
+moves the mouse, presses keys, takes pictures and returns the engine's errors. Nothing is put in your game: for the length of a run there
+is a temporary `override.cfg`, so that the window does not take your keyboard. Your saves are not touched. It finds Godot 4 through the
+environment variable `GODOT` or `GODOT_PATH`, or on the PATH. Tried on Windows only.
+
 You need not start from nothing:
 
-- `/lean:explore` has a session play the game through your engine's MCP server, then write the moments from what it saw.
+- `/lean:explore` has a session play the game through `play` or your engine's MCP server, then write the moments from what it saw.
 - `uv run game.py PROJECT`, in a clone of this repo, drafts the kinds of thing from your content files.
 
 **Keep it right, together.**

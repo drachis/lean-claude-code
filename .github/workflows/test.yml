@@ -8,7 +8,7 @@ jobs:
       fail-fast: false
       matrix:
         os: [macos-latest, ubuntu-latest, windows-latest]
-        feature: [setup, trails, sessions, bench, parts, game, docs]
+        feature: [setup, trails, sessions, bench, parts, game, docs, play]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:

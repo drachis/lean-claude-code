@@ -26,6 +26,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -98,7 +99,8 @@ def godot() -> str:
 
 def home(root: Path) -> Path:
     """Where this project's user folder is kept."""
-    base = os.environ.get("LEAN_PLAY_HOME") or (
+    plugin = os.environ.get("CLAUDE_PLUGIN_DATA")
+    base = os.environ.get("LEAN_PLAY_HOME") or (Path(plugin) / "play" if plugin else
         Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local") / "lean-play" if os.name == "nt" else
         Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache") / "lean-play")
     key = os.path.normcase(root)
@@ -156,6 +158,19 @@ def play(root: Path, steps: str, fresh: bool = False, seconds: int = 60) -> tupl
     if not (root / "project.godot").is_file():
         raise CannotPlay(f"no project.godot in {root}: give the folder of a Godot project")
     todo, exe, user = parse(steps), godot(), home(root)
+    busy = user.with_name(user.name + ".busy")      # two runs at once would share the saves and the override
+    busy.parent.mkdir(parents=True, exist_ok=True)
+    if busy.exists() and (left := float(busy.read_text("utf-8") or 0) - time.time()) > 0:
+        raise CannotPlay(f"this game is being played by another session: try again when that is over, in {left:.0f} s at the latest")
+    imported = (root / ".godot").is_dir()
+    busy.write_text(str(time.time() + seconds + (15 if imported else max(seconds, 300) + 15)), "utf-8")
+    try:
+        return _play(root, todo, exe, user, fresh, seconds)
+    finally:
+        busy.unlink(missing_ok=True)
+
+
+def _play(root: Path, todo: list[list], exe: str, user: Path, fresh: bool, seconds: int) -> tuple[str, list[bytes]]:
     if fresh and user.exists():
         shutil.rmtree(user)
     user.mkdir(parents=True, exist_ok=True)
