@@ -21,7 +21,7 @@
   <form class="grid">
     <label>Round <select id="round"></select></label>
     <label><span id="baselabel">Compare with</span> <select id="base"></select></label>
-    <label>Sort by, and show per task <select id="measure"></select></label>
+    <label>Show first and sort by <select id="measure"></select></label>
   </form>
   <h2 id="title"></h2><small id="note"></small>
   <div id="setups" class="chart"></div>
@@ -80,7 +80,11 @@ function row(name, runs, tasks, base, key, extra) {
 const withRoom = (rows, by) => { for (const rs of group(rows, r => r[by]).values()) { const top = Math.max(...rs.map(r => Math.max(r.value, r.ref || 0))); rs.forEach(r => r.room = top * 1.42); } return rows; };
 const text = r => r.ref && !r.base ? `${r.label}  ${r.value <= r.ref ? "−" : "+"}${Math.abs((1 - r.value / r.ref) * 100).toFixed(0)}%` : r.label;
 
+// The measures as [key, panel title], the chosen one first and marked.
+const chosenFirst = key => Object.entries(MEASURES).sort(([a], [b]) => (b == key) - (a == key)).map(([m, title]) => [m, m == key ? title + " ▾ sorted" : title]);
+
 function oneRound(round, key) {
+  const measures = chosenFirst(key);
   const runs = all.filter(r => r.round == round), done = runs.filter(r => r.state == "done");
   const setups = [...new Set(done.map(r => r.setup))], tasks = [...new Set(done.map(r => r.task))].sort();
   const base = setups.includes($("base").value) ? $("base").value : setups.find(s => RAW.includes(s)) || [...setups].sort((a, b) => a.length - b.length)[0];
@@ -88,7 +92,7 @@ function oneRound(round, key) {
   const of = group(done, r => r.setup), has = (s, t) => of.get(s).some(r => r.task == t);
   const shared = tasks.filter(t => setups.every(s => has(s, t)));
   const mine = s => shared.length ? shared : tasks.filter(t => has(s, t) && has(base, t)).length ? tasks.filter(t => has(s, t) && has(base, t)) : tasks.filter(t => has(s, t));
-  const rows = withRoom(setups.flatMap(s => Object.entries(MEASURES).map(([m, panel]) =>
+  const rows = withRoom(setups.flatMap(s => measures.map(([m, panel]) =>
     row(s, of.get(s), mine(s), mine(s).every(t => has(base, t)) ? of.get(base) : null, m, {panel, key: m, base: s == base}))), "panel");
   rows.forEach(r => r.text = text(r));
   const order = [base, ...rows.filter(r => r.key == key && !r.base).sort((a, b) => a.value - b.value).map(r => r.name)];
@@ -96,7 +100,7 @@ function oneRound(round, key) {
   const failed = done.filter(r => r.passed === false).length, live = runs.filter(r => r.state == "running").length;
   $("note").textContent = `${done.length} of ${runs.length} runs finished${live ? ", updating by itself" : ""}${failed ? `, ${failed} did not pass their check` : ""}. `
     + (shared.length ? `Over the ${shared.length} of ${tasks.length} tasks every setup finished. ` : "No task was finished by every setup, so each is compared with the base on the tasks both ran. ") + "Shorter is better; the dashed line is " + base + ".";
-  bars("setups", rows, "panel", order, $("setups").clientWidth < 800 ? 2 : 4, Object.values(MEASURES));
+  bars("setups", rows, "panel", order, $("setups").clientWidth < 800 ? 2 : 4, measures.map(([, p]) => p));
   const byTask = withRoom(tasks.flatMap(t => setups.filter(s => has(s, t)).map(s => row(s, of.get(s), [t], has(base, t) ? of.get(base) : null, key, {task: t, base: s == base}))), "task");
   byTask.forEach(r => r.text = text(r));
   $("tasktitle").textContent = MEASURES[key] + " by task";
@@ -124,7 +128,7 @@ function allRounds(key, family) {
   const part = (label, xs) => { const g = document.createElement("optgroup"); g.label = label; g.append(...xs.map(x => new Option(name(x), x.id, false, x == pick))); return g; };
   $("base").replaceChildren(part("tasks run together", many), part("one task", single));
   const tasks = pick.ts, base = tasks.every(t => raw.some(r => r.task == t)) ? raw : null, shown = groups.filter(([id]) => tasks.every(t => ran.get(id).has(t)));
-  const measures = Object.entries(MEASURES).filter(([m]) => m != "seconds"), by = key == "seconds" ? "usd" : key;
+  const by = key == "seconds" ? "usd" : key, measures = chosenFirst(by).filter(([m]) => m != "seconds");
   const rows = withRoom(measures.flatMap(([m, panel]) => [
     ...(base ? [row("raw, every round", raw, tasks, base, m, {panel, key: m, base: true})] : []),
     ...shown.map(([id, rs]) => row(id, rs, tasks, base, m, {panel, key: m, round: rs[0].round, base: false}))]), "panel");
@@ -149,7 +153,9 @@ async function detail(r) {
 
 function draw() {
   if (!all.length) return;
-  const round = $("round").value, trend = round.startsWith("all:"), key = $("measure").value;
+  const round = $("round").value, trend = round.startsWith("all:"), time = [...$("measure").options].find(o => o.value == "seconds");
+  time.disabled = trend; if (trend && time.selected) $("measure").value = "usd";   // times do not compare across rounds
+  const key = $("measure").value;
   history.replaceState(null, "", "#" + new URLSearchParams({round, by: key, base: $("base").value}));
   $("baselabel").textContent = trend ? "On the tasks" : "Compare with";
   $("one").hidden = trend; trend ? allRounds(key, round.slice(4)) : oneRound(round, key);
