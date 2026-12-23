@@ -9,7 +9,7 @@
 There are two memories, both in .claude/trails/:
     MAP.md    where sessions went: one line per place, edited in place and capped. Places used often and lately stay;
               the rest fade out
-    git.json  words and files of past commits, read from git once and then kept up to date. Git is never written
+    git.json  an index of what past commits said and changed, read from git once, then kept up to date
 """
 
 from __future__ import annotations
@@ -26,11 +26,12 @@ from datetime import date
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent      # .claude/trails, once installed
-DEFAULTS = {"cap_lines": 40, "half_life_days": 60, "git_commits": 10000, "offer_trails": 5, "offer_files": 5}
+DEFAULTS = {"cap_lines": 40, "half_life_days": 60, "offer_trails": 5, "offer_files": 5}
 STOP = set("the a an and or of to in on at for with when what which where how does do is it its this that be make made "
            "change changes changed add added adds fix fixed fixes update updated remove removed answer file files function "
            "not anything into from as by are was were will would should their them they then than also same use uses used "
-           "now still too more less want like could please can you new all but has have only".split())
+           "now still too more less want like could please can you new all but has have only about thanks thank good great nice "
+           "look looks commit push yes okay sure write tell show explain let lets here there some any just".split())
 ENDINGS = ("py|js|jsx|ts|tsx|vue|svelte|gd|tscn|tres|cs|go|rs|java|kt|rb|php|lua|c|cc|cpp|h|hpp|swift|json|toml|yaml|yml|"
            "cfg|ini|html|css|scss|sql|sh|md|txt")
 PLACE = re.compile(rf"(?<![/\w])(\w[\w./-]*\.(?:{ENDINGS}))\b(?::((?:[A-Za-z_]\w*(?:::|\.))*[A-Za-z_]\w*))?")
@@ -40,12 +41,17 @@ DEFINES = re.compile(r"^\s*(?:(?:export|default|async|static|public|private|prot
                      r"trait|module)\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)")
 C_LIKE = re.compile(r"^[A-Za-z_][\w\s*&:<>,~]*?\b(\w+)\s*\([^;]*$")      # int main(int argc, ...  with no indent
 TIMES = "\u00d7"
+RARE = 0.02      # a word that at most this share of commits use says enough on its own
 SWEEP = 12       # a commit that touches more files than this says little about any of them
 
 
 def words(text: str) -> set[str]:
     """The words that carry meaning, cut to six letters so that upload, uploads and uploading are one word."""
     return {w[:6] for w in re.findall(r"[a-z]{3,}", text.lower()) if w not in STOP}
+
+
+def path_words(path: str) -> set[str]:
+    return words(re.sub(r"([a-z])([A-Z])", r"\1 \2", path))
 
 
 # ---- the map -------------------------------------------------------------------------------------------------------
@@ -85,40 +91,109 @@ def fold(rows: dict[str, dict], request: str, places: list[str], day: str, cfg: 
 
 # ---- finding places for a request ----------------------------------------------------------------------------------
 
-def history(root: Path, commits: int, *more: str) -> list[tuple[str, str, list[str]]]:
-    """(day, subject, files) of the latest commits, newest first."""
-    out = subprocess.run(["git", "-c", "core.quotepath=off", "log", f"-n{commits}", "--no-merges", "--name-only",
-                          "--date=short", "--format=%x1e%ad%x1f%s%x1f", *more], cwd=root, capture_output=True, text=True,
-                         encoding="utf-8", errors="replace").stdout
-    found = []
-    for c in out.split("\x1e")[1:]:
-        day, subject, files = c.split("\x1f", 2)
-        found.append((day, subject, [f for f in files.split("\n") if f]))
-    return found
+def history(root: Path, *more: str) -> list[tuple[str, list[list[str]]]]:
+    """(subject, changes) of commits, oldest first. A change is [A, M or D, file], or [R, old name, new name]."""
+    out = subprocess.run(["git", "-c", "core.quotepath=off", "log", "--no-merges", "--name-status", "-M", "--format=%x1e%s%x1f", *more],
+                         cwd=root, capture_output=True, text=True, encoding="utf-8", errors="replace").stdout
+    commits = (c.split("\x1f", 1) for c in out.split("\x1e")[1:])
+    return [(s, [[ln[0], *ln.split("\t")[1:]] for ln in rest.split("\n") if "\t" in ln]) for s, rest in commits][::-1]
 
 
-def index(root: Path, commits: int) -> list[tuple[set[str], list[str]]]:
-    """(words, files) of past commits, newest first. Reading a long history takes seconds, so it is kept in git.json
-    and only the commits since are read."""
-    kept, f = {}, HERE / "git.json"
+class Search:
+    """Finds files for a request: those that similar commits changed, and those whose path has its words. An inverted
+    index, so a request only looks at the commits and files that share a word with it. Plain data, kept as JSON."""
+
+    def __init__(self, kept: dict | None = None):
+        kept = kept or {"names": [], "commits": [], "said": {}, "paths": {}}
+        self.names: list[str] = kept["names"]               # file number -> its name now, "" once deleted
+        self.commits: list[list] = kept["commits"]          # commit number -> [how many words, file numbers]
+        self.said: dict[str, list[int]] = kept["said"]      # word -> commits
+        self.paths: dict[str, list[int]] = kept["paths"]    # word -> files
+        self.number = {name: n for n, name in enumerate(self.names) if name}
+
+    def kept(self) -> dict:
+        return {"names": self.names, "commits": self.commits, "said": self.said, "paths": self.paths}
+
+    def _name(self, number: int, name: str) -> None:
+        old = self.names[number]
+        for w in path_words(old) - path_words(name):
+            self.paths[w].remove(number)
+        for w in path_words(name) - path_words(old):
+            self.paths.setdefault(w, []).append(number)
+        self.number.pop(old, None)
+        self.names[number] = name
+        if name:
+            self.number[name] = number
+
+    def learn(self, subject: str, changes: list[list[str]]) -> None:
+        touched = []
+        for kind, name, *new in changes:
+            if name not in self.number and kind != "D":
+                self.names.append("")
+                self._name(len(self.names) - 1, name)
+            number = self.number.get(name)
+            if number is not None:
+                if kind != "D":
+                    touched.append(number)
+                if kind in "RD":
+                    self._name(number, new[0] if new else "")
+        ws = words(subject)
+        if ws and 0 < len(changes) <= SWEEP:
+            for w in ws:
+                self.said.setdefault(w, []).append(len(self.commits))
+            self.commits.append([len(ws), touched])
+
+    def ask(self, mine: set[str], limit: int) -> list[str]:
+        like, shared, from_commits, from_paths = defaultdict(float), Counter(), defaultdict(float), defaultdict(float)
+        rare = {w for w in mine if len(self.said.get(w, ())) <= max(3, RARE * len(self.commits))}
+        backing = defaultdict(set)             # file -> the request's words that lead to it
+        for w in mine & self.said.keys():
+            for c in self.said[w]:
+                like[c] += math.log((2 + len(self.commits)) / len(self.said[w]))
+                shared[c] += 1 + (w in rare)
+                for f in self.commits[c][1]:
+                    backing[f].add(w)
+        for c, value in like.items():
+            size, files = self.commits[c]
+            if shared[c] >= 2:                 # one word is enough only if few commits use it
+                for f in files:
+                    from_commits[f] += (value / math.sqrt(size)) ** 3 / math.sqrt(len(files))
+        for w in mine & self.paths.keys():
+            for f in self.paths[w]:
+                backing[f].add(w)
+                from_paths[f] += math.log((2 + len(self.number)) / (1 + len(self.paths[w])))
+        for f in from_paths:
+            from_paths[f] /= math.sqrt(1 + len(path_words(self.names[f])))
+        score = defaultdict(float)
+        for scores, weight in ((from_commits, 1.0), (from_paths, 0.5)):
+            top = max(scores.values(), default=0) or 1
+            for f, v in scores.items():
+                score[f] += weight * v / top
+        best = sorted((f for f in score if self.names[f] and len(backing[f]) >= 2), key=lambda f: -score[f])
+        return [self.names[f] for f in best[:limit]]
+
+
+def search(root: Path) -> Search:
+    """The search over the whole history. The first reading of a long one takes a minute or so (setup does it); after
+    that only new commits are read."""
+    f = HERE / "git.json"
     head = subprocess.run(["git", "rev-parse", "-q", "--verify", "HEAD"], cwd=root, capture_output=True, text=True).stdout.strip()
-    if not head:
-        return []
     try:
         kept = json.loads(f.read_text("utf-8"))
     except (OSError, ValueError):
-        pass
-    if kept.get("head") != head or kept.get("limit") != commits:
-        since = kept.get("head") if kept.get("limit") == commits else None
-        if since and subprocess.run(["git", "merge-base", "--is-ancestor", since, head], cwd=root, capture_output=True).returncode:
-            since = None                               # another branch, or history was rewritten: read it afresh
-        new = [[sorted(words(subject)), files] for _, subject, files in history(root, commits, *([f"{since}..{head}"] if since else []))]
-        new = [c for c in new if len(c[0]) >= 2 and 0 < len(c[1]) <= SWEEP]
-        kept = {"head": head, "limit": commits, "commits": (new + (kept["commits"] if since else []))[:commits]}
-        half = HERE / f"git-{os.getpid()}.new"
-        half.write_text(json.dumps(kept), "utf-8")
-        half.replace(f)
-    return [(set(ws), files) for ws, files in kept["commits"]]
+        kept = {}
+    if not head or kept.get("head") == head:
+        return Search(kept.get("search"))
+    since = kept.get("head")
+    if since and subprocess.run(["git", "merge-base", "--is-ancestor", since, head], cwd=root, capture_output=True).returncode:
+        since = None                           # another branch, or history was rewritten: read it afresh
+    found = Search(kept["search"] if since else None)
+    for subject, changes in history(root, f"{since}..{head}" if since else head):
+        found.learn(subject, changes)
+    half = HERE / f"git-{os.getpid()}.new"
+    half.write_text(json.dumps({"head": head, "search": found.kept()}, separators=(",", ":")), "utf-8")
+    half.replace(f)
+    return found
 
 
 def rarity(texts: list[set[str]]) -> dict[str, float]:
@@ -134,17 +209,6 @@ def from_map(mine: set[str], rows: dict[str, dict], limit: int) -> list[str]:
     return [p for _, _, p in sorted(scored, reverse=True)[:limit]]
 
 
-def from_git(mine: set[str], commits: list[tuple[set[str], list[str]]], limit: int) -> list[str]:
-    """Files changed by commits whose subject shares at least two words with the request."""
-    worth, score = rarity([ws for ws, _ in commits]), defaultdict(float)
-    for ws, files in commits:
-        shared = mine & ws
-        if len(shared) >= 2 and len(files) <= SWEEP:
-            for f in files:
-                score[f] += sum(worth[w] for w in shared) ** 2 / math.sqrt(len(ws) * len(files))
-    return sorted(score, key=lambda f: -score[f])[:limit]
-
-
 def offer(request: str, root: Path, cfg: dict) -> str:
     mine = words(request)
     if len(mine) < 2:
@@ -155,10 +219,10 @@ def offer(request: str, root: Path, cfg: dict) -> str:
     trails = from_map(mine, rows, cfg["offer_trails"])
     if trails:
         out += ["Earlier requests like this one went to:"] + [f"- {p} ({rows[p]['uses']}x)" for p in trails]
-    files = [f for f in from_git(mine, index(root, cfg["git_commits"]), 3 * cfg["offer_files"]) if (root / f).is_file()
+    files = [f for f in search(root).ask(mine, 3 * cfg["offer_files"]) if (root / f).is_file()
              and not any(p.split(":")[0] == f for p in trails)][:cfg["offer_files"]]
     if files:      # paths only: a commit's own words are not put in front of the model
-        out.append("Commits that sound like this one changed: " + ", ".join(files))
+        out.append("Similar past commits and file names point to: " + ", ".join(files))
     return "\n".join(out + ["These are hints from the past, so check them against the code."]) if out else ""
 
 
@@ -248,7 +312,7 @@ def main() -> None:
     HERE.mkdir(parents=True, exist_ok=True)
     session = HERE / f"session-{re.sub(r'[^A-Za-z0-9-]', '', str(event.get('session_id', '')))}.json"
     if mode == "check":
-        print(f"trails: ok, {len(index(root, cfg['git_commits']))} commits to search")
+        print(f"trails: ok, {len(search(root).commits)} commits to search")
     elif mode == "prompt":
         for old in HERE.glob("session-*.json"):
             if time.time() - old.stat().st_mtime > 86400:

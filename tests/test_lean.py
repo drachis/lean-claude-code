@@ -79,6 +79,7 @@ class Trails(Project):
         self.hook("stop", session_id="b", last_assistant_message="Done.")
         said = self.hook("prompt", session_id="c", prompt="Failed uploads should retry only twice")
         self.assertIn("src/upload.py:send (1x)", said)
+        self.assertEqual(self.hook("prompt", session_id="d", prompt="Thanks, that upload looks good"), "")
         self.assertNotIn("lonely", said)
         # and the git search, with commits made after it was first read
         self.assertIn("src/upload.py", self.hook("prompt", session_id="d", prompt="Expired invoices are missing"))

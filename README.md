@@ -78,8 +78,8 @@ uv run --project PATH/TO/lean-claude-code PATH/TO/lean-claude-code/lean.py run -
 
 Add `--trails` to the setup command. Three hooks then run beside your sessions, and nothing is asked of the model:
 
-- **From git:** a request is matched against the subjects of up to 10,000 past commits, and the files those commits
-  changed are offered as hints. This works from the first session.
+- **From git:** a request is matched against the subjects of all past commits and the words in file paths, and the files
+  they point to are offered as hints. It follows renames, and works from the first session.
 - **From sessions:** the places a session edited, or opened and named in its answer, go into a small map with the words
   you used. Places used often and lately stay; the rest fade out.
 
@@ -88,27 +88,33 @@ to about ten paths. The hooks and the map are yours alone: the map holds words f
 the hooks are in `settings.local.json` because they use this repo's Python by its full path. **Run setup again if you move
 this repo.** Sizes are project settings in `.claude/trails/config.json`.
 
-**Do they help? Finding files: yes, more so with a longer history. Cost: not shown.** We replayed two public projects: each
-of the latest commits was taken as a request, and only the commits before it were searched. How often one of five
-guesses was a file the commit changed:
+Setup indexes the history once: about 15 seconds for the Godot engine's 47,559 commits. After that a request waits about half
+a second there, and only new commits are read. Off-topic requests mostly get no hints: at least two of their words have
+to point to a file.
 
-| history searched | Godot engine (282 commits tried) | guessing its 5 busiest files | TIC-80 (261 tried) | guessing its 5 busiest files |
+**Do they help? At finding files, yes, and more with a longer history. At cost, not that we could measure.**
+
+We replayed two public projects. Each of the latest commits was taken as a request, and only what came before it was
+searched. How often one of five guesses was a file the commit changed:
+
+| commits searched | Godot engine (282 tried) | its 5 busiest files | TIC-80 (261 tried) | its 5 busiest files |
 |---|---|---|---|---|
-| 25 commits | 5% | 4% | 27% | 39% |
-| 100 | 11% | 6% | 39% | 43% |
-| 400 | 21% | 7% | 47% | 45% |
-| 1,000 | 30% | 9% | 49% | 37% |
-| 3,000 (TIC-80: 2,647) | 41% | 11% | 52% | 29% |
-| 10,000 | 49% | 6% | | |
-| 29,700 | 54% | 5% | | |
+| none, only file paths | 23% | 6% | 52% | 45% |
+| 100 | 26% | 6% | 56% | 44% |
+| 1,000 | 42% | 9% | 69% | 44% |
+| 3,000 (TIC-80: all 2,647) | 50% | 11% | 74% | 23% |
+| 10,000 | 62% | 6% | | |
+| 30,000 | 67% | 6% | | |
+| all 47,259 | 64% | 6% | | |
 
-- **Below a few hundred commits it is no better than guessing** the busiest files.
-- **Commit subjects are an easy test,** as people who know the code write them. Of six TIC-80 bugs we worded as a user
-  would, an earlier version of the git hints named the right file for two.
-- **Live, we saw no saving.** On those six (12 sessions, that same version, a map made from git alone), a question cost
-  $0.058 with trails and $0.061 without (36 sessions), which is noise. 7 of 12 named the file the real fix changed,
-  against 26 of 36 without, so hints can also mislead.
-- **Not measured:** what a map gains from weeks of your own sessions, which is what it is for.
+- **Commit subjects are an easy test,** as people who know the code write them. We chose between ways of searching partly
+  on these commits, so expect somewhat less elsewhere: on older TIC-80 commits, looked at separately, it was 63%.
+- **Live, the cost was the same.** We described six TIC-80 bugs as a user would, on the project as it was before the fixes,
+  and asked which file to change (Sonnet, two sessions each). With trails and without, a question cost $0.061.
+- **Live, the answers were perhaps better.** The file named first was the one the real fix changed in 8 of 12 sessions with
+  trails and 13 of 24 without. All of that gain came from one of the six bugs, so it is a hint, not a result.
+- **Not measured:** what the map gains from weeks of your own sessions, which is what it is for.
+- **Tried and left out:** links between files that import each other. They made the search slightly worse on both projects.
 
 Check your own project first; it starts no session: `uv run bench/replay.py PATH/TO/PROJECT`
 
