@@ -174,6 +174,16 @@ def remove(f: Path) -> None:
     f.unlink(missing_ok=True)
 
 
+def empty(folder: Path) -> None:
+    """Windows holds on to the files of a game for a moment after it has ended."""
+    for _ in range(50):
+        try:
+            return shutil.rmtree(folder)
+        except PermissionError:
+            time.sleep(0.1)
+    raise CannotPlay(f"{folder} is still in use by a game: is one still running?")
+
+
 @contextmanager
 def alone(f: Path, most: float):
     """One at a time, among processes too. A mark left by one that was cut off runs out by itself."""
@@ -223,7 +233,15 @@ def play(root: Path, steps: str, fresh: bool = False, seconds: int = 60, save: s
          scene: str = "") -> tuple[str, list[bytes]]:
     """Runs the project's main scene, does the steps and ends it. Returns a report and the pictures as JPEG. Several runs may go
     at once, each with a save of its own; start_from makes that save a copy of another one. scene starts there instead."""
-    root = Path(root).resolve()
+    root, todo = Path(root).resolve(), parse(steps)
+    with ready(root, fresh, seconds, save, start_from, scene) as (exe, user, ours, notes, scene):
+        report, pictures = _play(root, todo, exe, user, seconds, ours, scene)
+    return "\n".join([*notes, report]), pictures
+
+
+@contextmanager
+def ready(root: Path, fresh: bool, seconds: int, save: str, start_from: str, scene: str):
+    """All that has to be so before Godot starts, and is undone after: (program, user folder, whether override.cfg is ours, notes, scene)."""
     if not (root / "project.godot").is_file():
         raise CannotPlay(f"no project.godot in {root}: give the folder of a Godot project")
     for name in filter(None, (save, start_from)):
@@ -233,7 +251,7 @@ def play(root: Path, steps: str, fresh: bool = False, seconds: int = 60, save: s
     if scene and not (scene.endswith((".tscn", ".scn")) and (at := (root / scene).resolve()).is_file() and at.is_relative_to(root)):
         near = sorted(f.relative_to(root).as_posix() for f in root.rglob(Path(scene).stem + ".tscn"))[:5] if re.fullmatch(r"[\w./ -]+", scene) else []
         raise CannotPlay(f"no scene {scene} in the project" + (f"; there is {', '.join(near)}" if near else ""))
-    todo, exe, saves, notes = parse(steps), godot(), home(root), []
+    exe, saves, notes = godot(), home(root), []
     saves.mkdir(parents=True, exist_ok=True)
     user, busy, override = saves / save, saves / f"{save}.busy", root / "override.cfg"
     if start_from and not (saves / start_from).is_dir():
@@ -260,9 +278,9 @@ def play(root: Path, steps: str, fresh: bool = False, seconds: int = 60, save: s
                              f"and start_from={save!r} to go on from there")
         if start_from and until(saves / f"{start_from}.busy") > 0:
             raise CannotPlay(f"the save {start_from!r} is in use by another run, so it cannot be copied yet")
-        busy.write_text(str(time.time() + seconds + 15), "utf-8")
         if (fresh or start_from) and start_from != save and user.exists():
-            shutil.rmtree(user)
+            empty(user)
+        busy.write_text(str(time.time() + seconds + 15), "utf-8")
         if start_from and start_from != save:
             shutil.copytree(saves / start_from, user)
         user.mkdir(exist_ok=True)
@@ -270,8 +288,7 @@ def play(root: Path, steps: str, fresh: bool = False, seconds: int = 60, save: s
         if ours and not override.exists():
             override.write_text(OVERRIDE, "utf-8", newline="\n")
     try:
-        report, pictures = _play(root, todo, exe, user, seconds, ours, scene)
-        return "\n".join([*notes, report]), pictures
+        yield exe, user, ours, notes, scene
     finally:
         with alone(saves / "start.lock", 10):
             remove(busy)

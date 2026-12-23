@@ -11,4 +11,4 @@ default-groups = []
 python-preference = "only-managed"   # uv fetches this Python, whatever else the machine has
 
 [dependency-groups]
-test = ["behave==1.3.3"]
+test = ["behave==1.3.3", "opencv-python-headless"]

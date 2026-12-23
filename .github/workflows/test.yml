@@ -1,5 +1,8 @@
+# Only what differs between systems: setting up, the hooks, and starting a game. The rest is run where the work is done, see the README.
 name: test
-on: [push, pull_request]
+on:
+  push:
+    branches: [main]
 permissions:
   contents: read
 jobs:
@@ -7,13 +10,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
-        feature: [setup, trails, sessions, bench, parts, game, docs, play]
-        include:            # GitHub has few of these, so all of it runs on one
-          - os: macos-latest
+        os: [macos-latest, ubuntu-latest, windows-latest]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.4.2
-      - run: uv run --group test behave ${{ matrix.feature && format('features/{0}.feature', matrix.feature) }}
+      - run: uv run --group test behave features/setup.feature features/trails.feature features/play.feature

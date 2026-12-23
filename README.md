@@ -74,8 +74,8 @@ What each part should do is written as scenarios in [features/](features), this 
 uv run --group test behave
 ```
 
-They use a stand-in for Claude Code, so they cost nothing. GitHub runs them on macOS, Linux and Windows. No real session has been run
-on macOS or Linux yet.
+They use stand-ins for Claude Code and for Godot, so they cost nothing. GitHub runs only those that can differ between systems, on macOS,
+Linux and Windows. No real session has been run on macOS or Linux yet.
 
 ## License
 

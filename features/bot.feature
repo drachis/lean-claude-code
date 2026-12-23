@@ -1,0 +1,84 @@
+Feature: A playtester that costs no tokens
+  Routines in Python play the game. OpenCV sees what looks different. A model is only asked about what is left.
+  A small world takes Godot's place here, so these run anywhere.
+
+  Background:
+    Given a field with a farmer, a guard and a flag that waves
+
+  Scenario: A routine plays through
+    Given the routine "greet" that walks to the farmer, talks and expects "carrots"
+    When the bot plays
+    Then it says "ok  greet"
+    And the bot ends well
+
+  Scenario: The player goes around what is in the way
+    Given a wall between the player and the farmer
+    And the routine "greet" that walks to the farmer, talks and expects "carrots"
+    When the bot plays
+    Then it says "ok  greet"
+
+  Scenario: Where a routine cannot go on, the gap says what it tried and what was there
+    Given the farmer has left
+    And the routine "greet" that walks to the farmer, talks and expects "carrots"
+    When the bot plays
+    Then it says "GAP greet"
+    And it says "there is no 'Farmer' in field.tscn. On the screen: Guard1, Player"
+    And it says "greet.py line"
+    And it says "picture:"
+    And the bot ends badly
+    And the routine is as it was
+
+  Scenario: A game that does not do what it should is a gap too
+    Given the farmer now says "Go away"
+    And the routine "greet" that walks to the farmer, talks and expects "carrots"
+    When the bot plays
+    Then it says "GAP greet"
+
+  Scenario: A repair that expects less than before is pointed out
+    Given the committed routine "greet" that walks to the farmer, talks and expects "carrots"
+    And someone took what it expects out of "greet"
+    When the bot plays
+    Then it says "NO LONGER EXPECTED"
+
+  Scenario: Roaming is like a curious player
+    When the bot roams
+    Then it says "Farmer (people/farmer.gd): interact -> 'Hello there'; 'My carrots are ready'"
+    And it talked once
+    And it attacked only at the guard
+
+  Scenario: A tester tries everything
+    When the bot roams and tries everything
+    Then it attacked at the farmer too
+
+  Scenario: What roaming finds becomes a routine without a model
+    When the bot roams and writes
+    Then it says "written, and played again: .game/routines/interact_farmer.py"
+    When the bot plays
+    Then it says "ok  interact_farmer"
+
+  Scenario: The same look is no change, though something in it waves
+    Given the routine "look" that looks at the field, accepted
+    When the bot plays
+    Then it does not say "LOOKS DIFFERENT"
+
+  Scenario: A routine can hold still what follows the clock
+    Given the routine "look" that looks at the field, accepted
+    And the guard is drawn in another colour
+    And "look" holds the guard's coat to 200
+    When the bot plays
+    Then it does not say "LOOKS DIFFERENT"
+
+  Scenario: Holding something that is not there is said, not passed over
+    Given the routine "look" that looks at the field, accepted
+    And "look" holds the guard's hat to 200
+    When the bot plays
+    Then it says "nothing in the game to hold: Guard1.hat"
+
+  Scenario: A change of look leads to the file that draws it
+    Given the routine "look" that looks at the field, accepted
+    And the guard is drawn in another colour
+    When the bot plays
+    Then it says "LOOKS DIFFERENT at field"
+    And it says "Guard1, made by people/guard1.gd"
+    And it does not say "people/farmer.gd"
+    And it does not say "people/flag.gd"

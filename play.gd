@@ -16,7 +16,11 @@ func _initialize() -> void:
 	var args := OS.get_cmdline_user_args()
 	_todo = JSON.parse_string(FileAccess.get_file_as_string(args[0]))
 	_out = args[1]
-	var main := args[2] if args.size() > 2 else str(ProjectSettings.get_setting("application/run/main_scene", ""))
+	_open(args[2] if args.size() > 2 else "")
+
+func _open(main: String) -> void:
+	if main == "":
+		main = str(ProjectSettings.get_setting("application/run/main_scene", ""))
 	var scene: PackedScene = load(main) if main != "" else null
 	if scene == null:
 		print("PLAY problem: the scene could not be loaded: '%s'" % main)
@@ -81,16 +85,20 @@ func _controls() -> void:
 	for action in InputMap.get_actions():
 		if action.begins_with("ui_"):
 			continue        # the engine's own
-		var by: PackedStringArray = []
-		for e in InputMap.action_get_events(action):
-			if e is InputEventKey:
-				by.append("key " + OS.get_keycode_string(e.keycode if e.keycode != KEY_NONE else e.physical_keycode))
-			elif e is InputEventMouseButton and e.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
-				by.append("click" if e.button_index == MOUSE_BUTTON_LEFT else "rightclick")
+		var by := _by(action)
 		if by:
 			out.append("%s: %s" % [action, " or ".join(by)])
 	if out:
 		print("PLAY controls: " + "; ".join(out).left(1500))
+
+func _by(action: StringName) -> PackedStringArray:
+	var by: PackedStringArray = []
+	for e in InputMap.action_get_events(action):
+		if e is InputEventKey:
+			by.append("key " + OS.get_keycode_string(e.keycode if e.keycode != KEY_NONE else e.physical_keycode))
+		elif e is InputEventMouseButton and e.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+			by.append("click" if e.button_index == MOUSE_BUTTON_LEFT else "rightclick")
+	return by
 
 func _later(s: Array) -> void:
 	var i := 0
