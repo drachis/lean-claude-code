@@ -1,0 +1,12 @@
+{
+  "retry_limit": {
+    "prompt": "Failed uploads are retried 3 times. Make it 5.",
+    "file_has": {"src/upload.py": "MAX_RETRIES\\s*=\\s*5"},
+    "command": "python -m pytest -q tests/test_upload.py"
+  },
+  "where_saved": {
+    "prompt": "Do not change anything. Which file and function write the user's settings to disk? Answer as path:function.",
+    "reply_has": ["settings.py", "save_settings"],
+    "unchanged": true
+  }
+}
