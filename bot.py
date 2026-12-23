@@ -65,6 +65,7 @@ class Bot:
         self.frames, self.held, self.log, self.changes, self.now = 0, set(), [], [], {}
         self.was, self.taken = None, []     # where the player last was, and the places it was suddenly taken from
         self.visited: set[str] = set()      # the scenes it has finished
+        self.signs: set[tuple] = set()      # (place in the scene, text) of texts that were there while the player walked: they stay, nothing is to be pressed for them
         self.root = folder                  # the game's folder, set by run()
         self.moves: dict[str, dict] = {}    # what it knows of this game, from .game/moves/
         self.found: list[dict] = []         # what roaming found, for a routine
@@ -227,10 +228,12 @@ class Bot:
                 return self.keys_of(action)
         return name.capitalize()
 
-    def walk_to(self, target: str | tuple[float, float], near: float = 80, seconds: float = 30, unless=None) -> dict:
+    def walk_to(self, target: str | tuple[float, float], near: float = 80, seconds: float = 30, unless=None, held: tuple = ()) -> dict:
         """Walks to a thing, or a place in the world, around what is in the way. unless: a test of the bot; while it is true,
-        the player stands still, such as while a guard looks this way. In it, use value(), as the rest is read only now and then."""
-        end, stuck, last, route, at_step, wide = self.seconds + seconds, 0, None, [], 0, False
+        the player stands still, such as while a guard looks this way. In it, use value(), as the rest is read only now and then.
+        held: controls held on the way, such as the one that makes the player run."""
+        extra, there, read = {self.way(n) for n in held}, None, self.seconds + 0.5
+        end, stuck, last, route, at_step, wide, talks, before = self.seconds + seconds, 0, None, [], 0, False, 0, self.texts
         ways = {n: self.way(n) for n in ("left", "right", "up", "down")}
         goal, here, me = self.thing(target)["at"] if isinstance(target, str) else target, self.me["at"], self.me["path"]
         paths = [me, self.thing(target)["path"]] if isinstance(target, str) else [me]
@@ -249,7 +252,7 @@ class Bot:
                 while len(route) > 1 and math.dist(here, route[0]) < CELL * 0.6:
                     route.pop(0)
                 dx, dy = (route[0][0] - here[0], route[0][1] - here[1]) if route else (goal[0] - here[0], goal[1] - here[1])
-                self.hold({ways[n] for n, go in (("left", dx < -5), ("right", dx > 5), ("up", dy < -5), ("down", dy > 5)) if go})
+                self.hold({ways[n] for n, go in (("left", dx < -5), ("right", dx > 5), ("up", dy < -5), ("down", dy > 5)) if go} | extra)
                 self.frames += 3            # only where the two are, as asking for all there is takes far longer than playing
                 _, where = self.ask(["frames", 3], ["at", *paths])
                 if where[0] is None or where[-1] is None:
@@ -258,9 +261,21 @@ class Bot:
                 here, goal = where[0], where[1] if len(where) > 1 else goal
                 self.moved_to(here, 3)
                 stuck = stuck + 1 if last and math.dist(last, here) < 0.5 else 0
+                if last and math.dist(last, here) > 3:              # it walks, so what stands on the screen does not stop it
+                    self.signs.update(there or ())
+                    there = None
+                    if self.seconds > read:
+                        read = self.seconds + 4
+                        self.on(1)
+                        there = [(t.get("path"), t["text"]) for t in self.now["texts"]]
                 last = here
+                if stuck == 15 and talks < 4:
+                    self.on(1)
+                    if any(t not in before for t in self.texts) and self.dismiss():     # not a wall: someone began to talk
+                        stuck, talks = 0, talks + 1
+                        continue
                 if stuck > 20 and not wide and math.dist(here, goal) > 60 * CELL:       # a dead end: look for a way around it, far and wide
-                    route, wide, stuck = self.route(here, goal, near, 200), True, 0
+                    route, wide, stuck = self.route(here, goal, near, 340), True, 0
                 if stuck > 40:
                     raise Gap(f"walking to {target}: stuck at {place(last)}, {round(math.dist(last, goal))} away from it; there is {self.around(last)}")
         finally:
@@ -338,16 +353,27 @@ class Bot:
     def on_the_scene(self) -> bool:
         return any("player" in t["groups"] or t["name"].lower() == "player" for t in self.now["things"])
 
+    def said(self) -> list[tuple]:
+        """What is on the screen but for the signs that stay there: (place in the scene, text)."""
+        return [x for t in self.now["texts"] if (x := (t.get("path"), t["text"])) not in self.signs]
+
     def dismiss(self, seconds: float = 40) -> list[str]:
         """Goes through what a scene opens with, until pressing on brings nothing new. Returns what was said."""
         go_on = next((a for w in ("dialogue_next", "next", "advance", "accept", "interact") for a in self.now["controls"] if w in a.lower()), None)
         said, still, end = [], 0, self.seconds + seconds
-        while go_on and self.texts and still < 2 and self.seconds < end:
-            before = self.texts
+        # a sentence on the screen may take a while before it can be passed; a few words are more likely signs that stay
+        while go_on and (new := self.said()) and still < (5 if any(len(t) > 24 and " " in t.strip() for _, t in new) else 2) and self.seconds < end:
+            before, boxes = self.texts, {box for box, _ in new}
             self.press(go_on)
             self.wait(0.6)
             said += [t for t in before if t not in self.texts and t not in said]
             still = still + 1 if self.texts == before else 0
+            closed = lambda: set(self.said()) < set(new) or not self.said() or not boxes & {t.get("path") for t in self.now["texts"]}
+            if closed():                            # pressing on would begin the same talk again
+                self.wait(0.6)
+                if closed():
+                    self.signs.update((box, t) for box, t in self.said() if len(t) <= 24)       # what is back on the screen now, such as which key does what
+                    break
         return said
 
     def face(self, target: str) -> None:
@@ -547,7 +573,11 @@ def run(root: Path, name: str, do, scene: str = "", seconds: int = 120, save: st
                         held = bot.ask(["held"])[0] if hold else []
                         if lost := [x for n, v in (hold or {}).items() for w in v if (x := f"{n}.{w}") not in held]:
                             raise Gap(f"nothing in the game to hold: {', '.join(lost)}")
-                    except Gap as e:
+                    except TimeoutError:
+                        raise
+                    except Exception as e:                          # also a mistake in a routine or move: a gap to repair, not the end of the run
+                        if not isinstance(e, Gap):
+                            e = Gap(f"an error in the routine or move: {type(e).__name__}: {e}").with_traceback(e.__traceback__)
                         at = next((f"{Path(f.filename).name} line {f.lineno}: {f.line}" for f in reversed(traceback.extract_tb(e.__traceback__)) if ".game" in f.filename), "")
                         out["gap"], out["at"] = str(e), at
                         try:

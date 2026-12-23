@@ -231,7 +231,7 @@ func _gather(n: Node, things: Array, texts: Array) -> void:
 	elif n is Control and n.get("text"):
 		var at: Vector2 = n.get_global_transform_with_canvas() * (n.size / 2)
 		if root.get_visible_rect().has_point(at) and n.modulate.a > 0.1:
-			texts.append({"text": str(n.get("text")), "screen": [at.x, at.y], "button": n is BaseButton})
+			texts.append({"text": str(n.get("text")), "screen": [at.x, at.y], "button": n is BaseButton, "path": str(n.get_path())})
 	for c in n.get_children():
 		_gather(c, things, texts)
 
