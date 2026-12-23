@@ -193,5 +193,6 @@ touched) and `command` (has to exit with 0).
 
 ## Tests
 
-`uv run python -m unittest discover tests` starts no Claude session. GitHub runs it on macOS, Linux and Windows. The
+What each part should do is written as scenarios in [features/](features). `uv run --group test behave` checks them, with a
+stand-in for Claude Code, so it uses no plan or credit. GitHub runs them on macOS, Linux and Windows. The
 measurements above were made on Windows; no real session has been run on macOS yet.

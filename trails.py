@@ -54,6 +54,11 @@ def path_words(path: str) -> set[str]:
     return words(re.sub(r"([a-z])([A-Z])", r"\1 \2", path))
 
 
+def own(path: str) -> bool:
+    """Files of this setup, not of the project's work."""
+    return path.startswith(".claude/") or path == "CLAUDE.md"
+
+
 # ---- the map -------------------------------------------------------------------------------------------------------
 
 def read_map(text: str) -> dict[str, dict]:
@@ -169,7 +174,7 @@ class Search:
             top = max(scores.values(), default=0) or 1
             for f, v in scores.items():
                 score[f] += weight * v / top
-        best = sorted((f for f in score if self.names[f] and len(backing[f]) >= 2), key=lambda f: -score[f])
+        best = sorted((f for f in score if self.names[f] and not own(self.names[f]) and len(backing[f]) >= 2), key=lambda f: -score[f])
         return [self.names[f] for f in best[:limit]]
 
 
@@ -268,7 +273,7 @@ def note_tool(s: dict, event: dict, root: Path) -> None:
         rel = p.resolve().relative_to(root.resolve()).as_posix()
     except ValueError:
         return
-    if rel.startswith(".claude/") or rel == "CLAUDE.md":
+    if own(rel):
         return
     s["seen"].append(rel)
     if event.get("tool_name") in ("Edit", "MultiEdit", "Write"):
@@ -280,7 +285,7 @@ def note_tool(s: dict, event: dict, root: Path) -> None:
 
 def finish(s: dict, answer: str, root: Path, cwd: str, cfg: dict) -> None:
     seen = set(s["seen"])       # a place the answer names counts only if the session looked there
-    named = [p + (f":{n}" if n else "") for p, n in places_in(answer, root, cwd) if p in seen]
+    named = [p + (f":{n}" if n else "") for p, n in places_in(answer, root, cwd) if p in seen and not own(p)]
     places = [p for p in dict.fromkeys(s["edited"] + named) if exists(root, p)]
     if not places or len(words(s["request"])) < 2:
         return

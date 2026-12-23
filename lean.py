@@ -1,12 +1,12 @@
 """A smaller, cheaper Claude Code session for small, well-defined code tasks.
 
     uv run lean.py setup PROJECT --test-command "pytest {tests}"   write the on-disk part into a project
-    uv run lean.py run [--short-prompt] [--three-tools] [claude arguments ...]   start Claude Code the cheap way
+    uv run lean.py run [--three-tools] [claude arguments ...]   start Claude Code the cheap way
 
 `setup` changes two files, and running it again only refreshes its own parts:
     .claude/settings.json   denies the built-in tools a small change does not need (added to any rules already there)
     CLAUDE.md               a marked block saying which test files mention which source file
-With --trails it also installs hooks that remember where work went (trails.py).
+It also installs hooks that remember where work went (trails.py), for you only; --no-trails leaves them out.
 
 uv gets the Python it needs; there are no packages. Commit the project before `setup`, so git can show and undo what it did.
 """
@@ -27,9 +27,6 @@ DENY = ["Task", "Artifact", "ArtifactComments", "ArtifactData", "CronCreate", "C
         "ExitWorktree", "ListAgents", "McpTaskCheck", "Monitor", "NotebookEdit", "PushNotification", "RemoteTrigger",
         "ReportFindings", "SavePlugin", "ScheduleWakeup", "SendMessage", "Skill", "TaskStop", "ToolSearch", "WebSearch",
         "WebFetch", "PowerShell"]
-SHORT_PROMPT = ("You are a coding agent working on the project in the current folder. Find the code with searches and "
-                "short reads, make the smallest change that does the task, run the tests that cover it, and report "
-                "truthfully what you changed and checked. Make independent tool calls together in one message.")
 START, END = "<!-- lean:tests start (made by lean.py, edits here are lost) -->", "<!-- lean:tests end -->"
 CODE = {".py", ".js", ".jsx", ".ts", ".tsx", ".gd", ".cs", ".go", ".rs", ".java", ".kt", ".rb", ".php", ".lua", ".c",
         ".cc", ".cpp", ".h", ".hpp", ".swift"}
@@ -97,6 +94,13 @@ def write_rules(path: Path, rules: dict) -> None:
     path.write_text(json.dumps(rules, indent=2) + "\n", "utf-8", newline="\n")
 
 
+def without_trails(rules: dict) -> dict:
+    """The settings without the trail hooks, and without what that leaves empty."""
+    hooks = {event: [g for g in groups if "trails/trails.py" not in json.dumps(g)] for event, groups in rules.get("hooks", {}).items()}
+    rest = {k: v for k, v in rules.items() if k != "hooks"}
+    return {**rest, **({"hooks": kept} if (kept := {e: g for e, g in hooks.items() if g}) else {})}
+
+
 def install_trails(root: Path) -> None:
     """The trail hooks (trails.py), for you only: they go in settings.local.json, because they run with this repo's own
     Python by its full path, whatever a shell would find. Run setup again after moving this repo."""
@@ -116,28 +120,33 @@ def install_trails(root: Path) -> None:
     print(tried.stdout.strip())
 
     local = root / ".claude" / "settings.local.json"
-    rules = read_rules(local)
+    rules = without_trails(read_rules(local))
     for event, mode, tools in (("UserPromptSubmit", "prompt", None), ("Stop", "stop", None),
                                ("PostToolUse", "tool", "Read|Edit|MultiEdit|Write|Grep|Glob|Bash")):
         groups = rules.setdefault("hooks", {}).setdefault(event, [])
-        groups[:] = [g for g in groups if "trails/trails.py" not in json.dumps(g)]
         hook = {"type": "command", "command": f'"{python}" -I "{code}" {mode}', "timeout": 30}
         groups.append({**({"matcher": tools} if tools else {}), "hooks": [hook]})
     write_rules(local, rules)
     print("Trails: three hooks in .claude/settings.local.json")
-    if subprocess.run(["git", "check-ignore", "-q", str(local)], cwd=root).returncode:
-        print("Do not commit .claude/settings.local.json: it holds paths on this machine. Add it to .gitignore.")
+    if subprocess.run(["git", "check-ignore", "-q", str(local)], cwd=root).returncode:    # it holds this machine's paths
+        exclude = root / subprocess.run(["git", "rev-parse", "--git-path", "info/exclude"], cwd=root, capture_output=True,
+                                        text=True, check=True).stdout.strip()
+        exclude.parent.mkdir(exist_ok=True)
+        with exclude.open("a", encoding="utf-8") as f:
+            f.write("\n.claude/settings.local.json\n")
 
 
-def setup(root: Path, command: str, keep: list[str], local: bool, dry: bool, trails: bool = False) -> None:
+def setup(root: Path, command: str, keep: list[str], local: bool, dry: bool, trails: bool) -> None:
     settings = root / ".claude" / ("settings.local.json" if local else "settings.json")
-    rules = read_rules(settings)
+    rules, mine = read_rules(settings), root / ".claude" / "settings.local.json"
+    read_rules(mine)                    # read both before anything is written, so a broken one stops setup cleanly
     denied = rules.setdefault("permissions", {}).setdefault("deny", [])
     added = [t for t in DENY if t not in denied and t not in keep]
     denied += added
 
     notes = root / "CLAUDE.md"
     old = notes.read_text("utf-8") if notes.exists() else f"# {root.name}\n"
+    ends = "\r\n" if notes.exists() and b"\r\n" in notes.read_bytes() else "\n"
     block = tests_block(root, command)
     if START in old and END in old:
         new = old[:old.index(START)] + block + old[old.index(END) + len(END):]
@@ -147,12 +156,14 @@ def setup(root: Path, command: str, keep: list[str], local: bool, dry: bool, tra
     print(f"{settings.relative_to(root).as_posix()}: {len(added)} tools added to the deny list")
     print(f"CLAUDE.md: {len(new):,} characters, {len(new) - len(old):+,}")
     if dry:
-        print("\n" + block + "\n\n(dry run: nothing was written)")
+        print("\n" + block + "\n\n(dry run: nothing was written" + (", trails not installed)" if trails else ")"))
         return
     write_rules(settings, rules)
-    notes.write_text(new, "utf-8", newline="\n")
+    notes.write_text(new, "utf-8", newline=ends)
     if trails:
         install_trails(root)
+    elif mine.exists():
+        write_rules(mine, without_trails(read_rules(mine)))
     if "## Words" not in new:
         print("Next: add a short '## Words' list to CLAUDE.md (see the README).")
 
@@ -162,10 +173,9 @@ def claude() -> str:
     return found or sys.exit("The claude command was not found: install Claude Code, or set CLAUDE_CLI to its path.")
 
 
-def cheap(short_prompt: bool = False, three_tools: bool = False) -> tuple[list[str], dict[str, str]]:
+def cheap(three_tools: bool = False) -> tuple[list[str], dict[str, str]]:
     """The extra arguments and environment of a cheap session. --tools takes a list, so a flag must follow it."""
-    args = (["--tools", "Bash,Read,Edit"] if three_tools else []) + (["--system-prompt", SHORT_PROMPT] if short_prompt else [])
-    return args + ["--effort", "low"], {"FORCE_PROMPT_CACHING_5M": "1"}
+    return (["--tools", "Bash,Read,Edit"] if three_tools else []) + ["--effort", "low"], {"FORCE_PROMPT_CACHING_5M": "1"}
 
 
 def main() -> int:
@@ -175,11 +185,10 @@ def main() -> int:
     s.add_argument("project", type=Path)
     s.add_argument("--test-command", required=True, help='how to run some of the tests, such as "pytest {tests}"')
     s.add_argument("--keep", default="", help="tools to leave on, with commas, such as Skill,WebFetch")
-    s.add_argument("--trails", action="store_true", help="remember where work went, and offer it to later requests")
+    s.add_argument("--no-trails", action="store_true", help="do not remember where work went for later requests")
     s.add_argument("--local", action="store_true", help="use settings.local.json: only you, not the team")
     s.add_argument("--dry-run", action="store_true", help="show what would be written")
     r = sub.add_parser("run", help="start Claude Code the cheap way", allow_abbrev=False)
-    r.add_argument("--short-prompt", action="store_true", help="replace Claude Code's own system prompt (see the README)")
     r.add_argument("--three-tools", action="store_true", help="only Bash, Read and Edit")
     a, rest = p.parse_known_args()
     if a.what == "setup":
@@ -188,9 +197,9 @@ def main() -> int:
         root = a.project.resolve()
         if not (root / ".git").exists():
             sys.exit(f"{root} is not the top folder of a git project.")
-        setup(root, a.test_command, [t.strip() for t in a.keep.split(",")], a.local, a.dry_run, a.trails)
+        setup(root, a.test_command, [t.strip() for t in a.keep.split(",")], a.local, a.dry_run, not a.no_trails)
         return 0
-    args, env = cheap(a.short_prompt, a.three_tools)
+    args, env = cheap(a.three_tools)
     return subprocess.run([claude(), *args, *rest], env={**os.environ, **env}).returncode
 
 

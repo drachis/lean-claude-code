@@ -7,7 +7,9 @@ Setups (--setups):
     raw         Claude Code as it comes, on the --raw version of the project
     lean        the --lean version (after `lean.py setup`), started normally
     lean@fast   the same, started like `lean.py run`
-    lean@max    the same, started like `lean.py run --short-prompt --three-tools`
+    lean@max    the same, started like `lean.py run --three-tools`
+    notrails    like lean, without the trail hooks
+Every copy gets trails of its own, with no sessions in them, so no run is tipped off by another.
 
 Every run is a real Claude Code session and uses your plan or API credit. Sessions work in copies of the project under
 --out, never in the project itself, but they run commands without asking, so only use tasks and projects you trust.
@@ -30,7 +32,7 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import lean  # noqa: E402
 import view  # noqa: E402
 
-SETUPS = {"raw": None, "lean": None, "lean@fast": {}, "lean@max": {"short_prompt": True, "three_tools": True}}
+SETUPS = {"raw": None, "notrails": None, "lean": None, "lean@fast": {}, "lean@max": {"three_tools": True}}
 TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "PowerShell"]
 
 
@@ -41,7 +43,7 @@ def git(*args: str, cwd: Path) -> str:
 
 def check(task: dict, where: Path, answer: str) -> tuple[bool, str]:
     """Whether the task was done: every rule the task gives has to hold."""
-    if task.get("unchanged") and git("status", "--porcelain", "--", ".", ":!.claude/trails", cwd=where):
+    if task.get("unchanged") and git("status", "--porcelain", "--", ".", ":!.claude", cwd=where):
         return False, "files were changed"
     for words in task.get("reply_has", []):
         if words not in answer:
@@ -65,6 +67,8 @@ def run_one(out: Path, commit: str, setup: str, name: str, task: dict, rep: int,
     if where.exists():
         git("worktree", "remove", "--force", str(where), cwd=out / "base")
     git("worktree", "add", "-q", "--detach", str(where), commit, cwd=out / "base")
+    if setup.startswith("lean"):
+        lean.install_trails(where)
     args, env = ([], {}) if SETUPS[setup] is None else lean.cheap(**SETUPS[setup])
     cmd = [lean.claude(), "-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits",
            "--strict-mcp-config", "--no-session-persistence", "--model", model, *args, "--allowedTools", *TOOLS]
@@ -75,7 +79,7 @@ def run_one(out: Path, commit: str, setup: str, name: str, task: dict, rep: int,
     if not end or end.get("is_error"):
         raise RuntimeError(f"{run} did not finish, stopping: {str((end or {}).get('result', 'no result'))[:200]}")
     git("add", "-A", "-N", cwd=where)
-    log.with_suffix(".diff").write_text(git("diff", cwd=where) + "\n", "utf-8")
+    log.with_suffix(".diff").write_text(git("diff", "--", ".", ":!.claude", cwd=where) + "\n", "utf-8")
     ok, note = check(task, where, end.get("result", ""))
     log.with_suffix(".check").write_text(json.dumps({"ok": ok, "note": note}), "utf-8")
     git("worktree", "remove", "--force", str(where), cwd=out / "base")
