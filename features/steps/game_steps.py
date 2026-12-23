@@ -174,7 +174,7 @@ def _(c):
         hook(c, "prompt", prompt=row["request"])
         path, _, name = row["ended up in"].partition(":")
         hook(c, "tool", tool_name="Read", tool_input={"file_path": str(c.root / path)}, tool_response="")
-        hook(c, "stop", last_assistant_message=f"Changed {name} in {path}:{name}.")
+        hook(c, "stop", last_assistant_message=f"Changed {name} in {path}:{name}." if name else f"Changed {path}.")
     c.toml = (c.root / "game.toml").read_text("utf-8")
 
 

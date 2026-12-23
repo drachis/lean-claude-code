@@ -170,6 +170,14 @@ Feature: The game as software with an MCP of its own
     When I run the retro
     Then it proposes "where + 'core/spawner.gd:spawn_all', from 2 tasks"
 
+  Scenario: A place the moment already has is not added again
+    Given these tasks were finished
+      | request                       | ended up in    |
+      | the exit is hard to see       | core/door.gd:  |
+      | make the way out brighter     | core/door.gd:  |
+    When I run the retro
+    Then it proposes "Nothing to correct."
+
   Scenario: What was done through an engine's MCP leaves a trail too
     Given a session with trails asked "Make the exit portal glow brighter"
     When it uses the engine tool "mcp__godot__save_scene" on "res://core/room.tscn"

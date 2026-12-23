@@ -333,7 +333,7 @@ def retro(project, tasks: list[dict]) -> tuple[str, list[str]]:
     for t in tasks:
         mine, places = meant(t["request"]), [p for p in t["places"] if p.partition(":")[0] in project.files]
         heard = [n for n in g.moments if g.hears(mine, n, g.moments[n])]
-        there = [n for n, m in g.moments.items() if set(m.get("where", [])) & set(places)]
+        there = [n for n, m in g.moments.items() if any(same_place(w, p) for w in m.get("where", []) for p in places)]
         for n in there:
             if n not in heard and len(there) == 1:
                 for w in mine:
@@ -358,6 +358,12 @@ def retro(project, tasks: list[dict]) -> tuple[str, list[str]]:
             if path not in project.files or (part and not any(part == x for x, _ in project.files[path].names)):
                 why.append(f"{n}: {place} is not there any more: say where it went")
     return text, why
+
+
+def same_place(a: str, b: str) -> bool:
+    """A file and a function in it are one place; two functions of one file are two."""
+    (file_a, _, part_a), (file_b, _, part_b) = a.partition(":"), b.partition(":")
+    return file_a == file_b and (not part_a or not part_b or part_a == part_b)
 
 
 def add_to(text: str, moment: str, key: str, value: str) -> str:
