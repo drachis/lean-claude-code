@@ -254,3 +254,33 @@ def _(c, n):
 
 @then("all {n:d} have started")
 def _(c, n): assert [r.returncode for r in c.all] == [0] * n, c.all
+
+
+@given("{n:d} more source files")
+def _(c, n):
+    for i in range(n):
+        put(c, f"extra/thing_{i}.py", f"LIMIT = {i}\n\n\ndef carry_thing(box):\n    # lifts the box number {i}\n    return box + LIMIT\n")
+
+
+@when("the index is made in one go, and again file by file")
+def _(c):
+    code = """if __name__ == "__main__":
+    import sys
+    sys.path.insert(0, sys.argv[1])
+    import parts
+    from pathlib import Path
+    root = Path.cwd()
+    now, all_at_once, one_by_one = parts.stamps(root), parts.Index(root, False), parts.Index(root, False)
+    all_at_once.update(now)
+    for i in range(1, len(now) + 1):
+        one_by_one.update(dict(list(now.items())[:i]))
+    ask = "select path, label, length, word, times, named from has join parts on id = part order by 1, 2, 4"
+    a, b = (x.db.execute(ask).fetchall() for x in (all_at_once, one_by_one))
+    print(len(now) > 230 and len(a) > 1000 and a == b)
+"""
+    (c.tmp / "both.py").write_text(code, "utf-8")
+    c.done = sh(c, sys.executable, c.tmp / "both.py", ROOT)
+
+
+@then("both have the same parts and words")
+def _(c): assert c.done.stdout.strip() == "True", c.done

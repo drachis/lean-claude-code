@@ -27,11 +27,13 @@ import re
 import statistics as st
 import subprocess
 import sys
+import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve().parents[1])]
 import lean  # noqa: E402
+import parts  # noqa: E402
 import view  # noqa: E402
 
 SETUPS = {"raw": None, "notrails": None, "lean": None, "lean@fast": {}, "lean@max": {"three_tools": True},
@@ -72,6 +74,8 @@ def run_one(out: Path, commit: str, setup: str, name: str, task: dict, rep: int,
     git("worktree", "add", "-q", "--detach", str(where), commit, cwd=out / "base")
     if setup.startswith("lean"):
         lean.install_trails(where)
+    if (SETUPS[setup] or {}).get("brief"):
+        parts.Index(where).update(parts.stamps(where))      # as setup does, so that no request has to wait for it
     args, env = ([], {}) if SETUPS[setup] is None else lean.cheap(**SETUPS[setup])
     cmd = [lean.claude(), "-p", "--output-format", "stream-json", "--verbose", "--include-hook-events", "--permission-mode", "acceptEdits",
            "--strict-mcp-config", "--no-session-persistence", "--model", model, *args, "--allowedTools", *TOOLS, "mcp__project"]
@@ -87,7 +91,15 @@ def run_one(out: Path, commit: str, setup: str, name: str, task: dict, rep: int,
     log.with_suffix(".diff").write_text(git("diff", "--", ".", ":!.claude", cwd=where) + "\n", "utf-8")
     ok, note = check(task, where, end.get("result", ""))
     log.with_suffix(".check").write_text(json.dumps({"ok": ok, "note": note}), "utf-8")
-    git("worktree", "remove", "--force", str(where), cwd=out / "base")
+    for wait in (0, 2, 5):          # Windows may still hold a file of the session that just ended
+        time.sleep(wait)
+        try:
+            git("worktree", "remove", "--force", str(where), cwd=out / "base")
+            break
+        except subprocess.CalledProcessError:
+            continue
+    else:
+        print(f"{run}: its copy could not be removed, you can delete {where}", flush=True)
     return f"{run}: {'PASS' if ok else 'FAIL'} {note}, ${end.get('total_cost_usd', 0):.4f}"
 
 

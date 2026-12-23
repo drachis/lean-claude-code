@@ -26,6 +26,8 @@ import sqlite3
 import subprocess
 import sys
 from collections import Counter, defaultdict
+from concurrent.futures import ProcessPoolExecutor
+from functools import lru_cache
 from pathlib import Path
 
 import lean
@@ -135,6 +137,27 @@ def stamps(root: Path) -> dict[str, tuple[int, int]]:
     return now
 
 
+def parts_of(at: tuple[Path, str]) -> tuple[str, list[tuple[str, float, list[tuple[str, int, bool]]]]]:
+    """What the index keeps of one file: for each function, constant and value its label, length and words."""
+    root, path = at
+    if lean.is_test(path):
+        return path, []
+    f = File(path, (root / path).read_text("utf-8", "replace"))
+    things = [(f"{name}:{line}", name, "\n".join(f.lines[max(0, line - 4):min(f.end(i), line + 150)]))
+              for i, (name, line) in enumerate(f.names)]
+    things += [(f"{name} = {value[:60]} (line {line})", name.replace("_", " "), value) for name, value, line in f.values]
+    out = []
+    for label, name, text in things:
+        body, named = Counter(filter(None, map(stem, split(text)))), trails.path_words(name)
+        out.append((label, 1 + sum(body.values()) / 120, [(w, body[w], w in named) for w in body.keys() | named]))
+    return path, out
+
+
+@lru_cache(None)
+def stem(word: str) -> str:
+    return next(iter(trails.words(word)), "")
+
+
 class Index:
     """Every function, constant and value with the words in it, in SQLite, so a question reads only what it needs and a
     changed file is the only one read again. Kept in the project's .claude/trails/ if that is there, else in memory."""
@@ -142,6 +165,7 @@ class Index:
     def __init__(self, root: Path, keep: bool = True):
         self.root, folder = root, root / ".claude" / "trails"
         self.db = sqlite3.connect(folder / "parts.db" if keep and folder.is_dir() else ":memory:", timeout=20)
+        self.db.execute("pragma cache_size = -200000")
         if self.db.execute("pragma user_version").fetchone()[0] != VERSION:
             self.db.executescript(f"""drop table if exists files; drop table if exists parts; drop table if exists has;
                 create table files (path text primary key, changed int, size int);
@@ -156,30 +180,26 @@ class Index:
         fresh = [path for path in now if had.get(path) != now[path]]
         if not stale and not fresh:
             return
-        cut: dict[str, str] = {}
         with self.db:
             for path in stale:
                 self.db.execute("delete from has where part in (select id from parts where path = ?)", (path,))
                 self.db.execute("delete from parts where path = ?", (path,))
                 self.db.execute("delete from files where path = ?", (path,))
-            for path in fresh:
-                self.db.execute("insert or replace into files values (?, ?, ?)", (path, *now[path]))
-                if not lean.is_test(path):
-                    self.add(File(path, (self.root / path).read_text("utf-8", "replace")), cut)
+            work = [(self.root, path) for path in fresh]
+            if len(fresh) > 200:            # much to read, such as the first time: on several cores
+                with ProcessPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
+                    self.add(pool.map(parts_of, work, chunksize=16), now)
+            else:
+                self.add(map(parts_of, work), now)
 
-    def add(self, f: File, cut: dict[str, str]) -> None:
-        things = [(f"{name}:{line}", name, "\n".join(f.lines[max(0, line - 4):min(f.end(i), line + 150)]))
-                  for i, (name, line) in enumerate(f.names)]
-        things += [(f"{name} = {value[:60]} (line {line})", name.replace("_", " "), value) for name, value, line in f.values]
-        for label, name, text in things:
-            found = split(text)
-            for w in found:
-                if w not in cut:
-                    cut[w] = next(iter(trails.words(w)), "")
-            body, named = Counter(cut[w] for w in found if cut[w]), trails.path_words(name)
-            part = self.db.execute("insert into parts (path, label, length) values (?, ?, ?)",
-                                   (f.path, label, 1 + sum(body.values()) / 120)).lastrowid
-            self.db.executemany("insert into has values (?, ?, ?, ?)", [(w, part, body[w], w in named) for w in body.keys() | named])
+    def add(self, read, now: dict[str, tuple[int, int]]) -> None:
+        part = self.db.execute("select coalesce(max(id), 0) from parts").fetchone()[0]
+        for path, things in read:
+            self.db.execute("insert or replace into files values (?, ?, ?)", (path, *now[path]))
+            for label, length, found in things:
+                part += 1
+                self.db.execute("insert into parts values (?, ?, ?, ?)", (part, path, label, length))
+                self.db.executemany("insert into has values (?, ?, ?, ?)", [(w, part, times, named) for w, times, named in found])
 
     def matches(self, ask: str) -> list[tuple[str, list[tuple[float, str]], set[str]]]:
         """The files whose parts share the rarest words with the task, best first: (path, parts by score, words shared)."""

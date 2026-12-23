@@ -149,6 +149,11 @@ Feature: The project's own parts, over MCP
     Then the hint names "core/gate.gd: open_door:7"
     And the hint does not name "core/door.gd"
 
+  Scenario: A big project, read on several cores, gives the same index
+    Given 230 more source files
+    When the index is made in one go, and again file by file
+    Then both have the same parts and words
+
   Scenario: The kept index stays out of git
     Given I have asked "make the door open more slowly" in a session with hints
     Then git sees no index file
