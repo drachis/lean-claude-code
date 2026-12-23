@@ -58,8 +58,11 @@ asks before it uses them, as for any MCP server; allow the reading ones to be as
 so read a stranger's `.game/actions/` before you allow one.
 
 **In a Godot project there is one more: `play`.** Many engine MCP servers can start the game but not press anything or show it. `play` clicks,
-moves the mouse, presses keys, takes pictures and returns the engine's errors. Nothing is put in your game: for the length of a run there
-is a temporary `override.cfg`, so that the window does not take your keyboard. Your saves are not touched. It finds Godot 4 through the
+moves the mouse, presses keys, takes pictures and returns the engine's errors. It starts at the title screen, or in any scene it is given.
+It leaves your game as it was, with two exceptions. For the length of a run there is a temporary `override.cfg`, so that the window does
+not take your keyboard. And a copy that Godot never opened has to be imported first, which can take minutes and can rewrite `.import`
+files that git tracks, as the editor would; it says so when that happens. A git worktree takes the import over from the main copy
+instead. Your saves are not touched. It finds Godot 4 through the
 environment variable `GODOT` or `GODOT_PATH`, or on the PATH. Tried on Windows only.
 
 You need not start from nothing:

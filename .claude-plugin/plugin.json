@@ -1,6 +1,6 @@
 {
   "name": "lean",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Gives sessions the game as its players know it, from the .game/ folder in the game's repo, next to the engine's own MCP server",
   "repository": "https://github.com/drachis/lean-claude-code",
   "mcpServers": {
