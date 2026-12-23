@@ -153,3 +153,21 @@ Feature: A playtester that costs no tokens
     Then it says "GAP finish-field"
     And it says "field.tscn is not finished"
     And the bot ends badly
+
+  Scenario: Where the bot is stuck, it tells what the engine has there
+    Given a wall with no way around it
+    And the routine "greet" that walks to the farmer, talks and expects "carrots"
+    When the bot plays
+    Then it says "stuck at"
+    And it says "there is Field/Wall (StaticBody2D, field.tscn)"
+
+  Scenario: It aims at any angle with a controller's stick, and leaves the mouse to the user
+    Given the routine "aim" that aims to 3 right and 4 down and notes the stick
+    When the bot plays
+    Then it says "stick [0.6, 0.8]"
+
+  Scenario: In a game without a stick to aim, it says so
+    Given a game without a stick to aim
+    And the routine "aim" that aims to 3 right and 4 down and notes the stick
+    When the bot plays
+    Then it says "no stick of a controller does aim_left"

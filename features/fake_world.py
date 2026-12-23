@@ -26,7 +26,7 @@ night, clouds = not 6 <= hour < 20, plan.get("clouds", True)
 held, talk, frame, pressed, hits = set(), 0, 0, [], 0
 
 
-def blocked(x, y): return bool(plan.get("wall")) and 150 < x < 200 and -150 < y < 400
+def blocked(x, y): return bool(plan.get("wall")) and 150 < x < 200 and (plan["wall"] == "closed" or -150 < y < 400)
 
 
 def thing(path):
@@ -65,6 +65,9 @@ def picture(to, calm):
     to.write_bytes(b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", 640, 640, 8, 2, 0, 0, 0)) + part(b"IDAT", zlib.compress(bytes(rows), 1)) + part(b"IEND", b""))
 
 
+stick = [0, 0]
+
+
 def obey(o):
     global talk, frame, hits
     if o[0] == "frames":
@@ -89,7 +92,14 @@ def obey(o):
     elif o[0] == "at":
         return [at.get(p) for p in o[1:]]
     elif o[0] == "value":
-        return hits if o[2] == "hits" else at.get(o[1])
+        return hits if o[2] == "hits" else stick if o[2] == "stick" else at.get(o[1])
+    elif o[0] == "stick":
+        if plan.get("no_stick"):
+            return False
+        stick[:] = [o[1]["aim_right"] - o[1]["aim_left"], o[1]["aim_down"] - o[1]["aim_up"]]
+        return True
+    elif o[0] == "around":
+        return [{"path": "/root/Field/Wall", "class": "StaticBody2D", "made_by": ["field.tscn"]}] if plan.get("wall") else []
     elif o[0] == "nodes":
         return [GUARD] if o[1] == "guard.gd" else []
     elif o[0] == "held":

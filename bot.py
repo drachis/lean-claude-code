@@ -63,6 +63,8 @@ class Bot:
         self.link, self.folder, self.name, self.seen, self.watched, self.axes = link, folder, name, seen, watched, axes or {}
         self.rows = link.makefile("r", encoding="utf-8")
         self.frames, self.held, self.log, self.changes, self.now = 0, set(), [], [], {}
+        self.was, self.taken = None, []     # where the player last was, and the places it was suddenly taken from
+        self.root = folder                  # the game's folder, set by run()
         self.moves: dict[str, dict] = {}    # what it knows of this game, from .game/moves/
         self.found: list[dict] = []         # what roaming found, for a routine
         self.gaps_picture: Path | None = None
@@ -88,7 +90,27 @@ class Bot:
         """Lets the game go on, and returns what there is then."""
         self.frames += max(1, frames)
         *_, self.now = self.ask(["frames", max(1, frames)], ["state"])
+        self.moved_to(next((t["at"] for t in self.now["things"] if "player" in t["groups"]), None), frames)
         return self.now
+
+    def moved_to(self, here: list[float] | None, frames: int) -> None:
+        """Notes a place the player was suddenly taken from: a death, a fall, or a door. What is there is worth a look."""
+        was, self.was = self.was, here
+        if was and here and math.dist(was, here) > 80 + frames * 12 and self.taken.count(was) == 0:
+            self.taken.append(was)
+            self.log.append(f"  taken from {place(was)} to {place(here)}; there was {self.around(was)}")
+
+    def around(self, at: list[float], reach: float = 48) -> str:
+        """What the game has at a place, as the engine knows it: also what cannot be seen."""
+        found = self.ask(["around", *at, reach])[0] or []
+        return ", ".join(dict.fromkeys(f"{'/'.join(x['path'].split('/')[-2:])} ({x['class']}{', ' + x['made_by'][0] if x['made_by'] else ''})" for x in found[:10])) or "nothing"
+
+    def tick(self, frames: int = 1, *what: tuple[str, str]) -> list:
+        """Lets the game go on for a few frames (of 60 in a second) and gives values of it: ("path", "property"), ... Far quicker than wait(),
+        for what has to be timed; but me, things and texts stay as they were."""
+        self.frames += frames
+        self.was = None         # where the player is now is not known here, so a later look is no sudden move
+        return self.ask(["frames", frames], *(["value", *w] for w in what))[1:]
 
     def wait(self, seconds: float) -> dict: return self.on(round(seconds * FPS))
 
@@ -170,6 +192,20 @@ class Bot:
         self.ask(["mouse", x, y])
         return self.on(2)
 
+    def aim(self, x: float, y: float, named: str = "aim_") -> dict:
+        """Aims that way (x to the right, y down) with a stick of a game controller, at any angle, and holds it there: press what throws or
+        shoots, then aim(0, 0) lets go. named: how the four aim actions begin.
+        For games that aim with the mouse too: many look where the real cursor is, and that one is the user's."""
+        far, keys = math.hypot(x, y) or 1, self.held
+        tilt = {f"{named}{n}": max(0.0, v / far) for n, v in (("left", -x), ("right", x), ("up", -y), ("down", y))}
+        self.hold(set())
+        for _ in range(2):                  # twice, as a game may take the first only as a sign that a controller is used now
+            if not self.ask(["stick", tilt])[0]:
+                raise Gap(f"aiming: no stick of a controller does {named}left, {named}right, {named}up and {named}down in this game")
+            self.on(1)
+        self.hold(keys)
+        return self.now
+
     def click_text(self, text: str) -> dict:
         for t in self.now["texts"]:
             if text.lower() in t["text"].lower():
@@ -219,10 +255,11 @@ class Bot:
                     self.on(2)
                     raise Gap(f"walking to {target}: {'the player' if where[0] is None else 'it'} is gone, the scene is {self.scene}")
                 here, goal = where[0], where[1] if len(where) > 1 else goal
+                self.moved_to(here, 3)
                 stuck = stuck + 1 if last and math.dist(last, here) < 0.5 else 0
                 last = here
                 if stuck > 40:
-                    raise Gap(f"walking to {target}: stuck at {place(last)}, {round(math.dist(last, goal))} away from it")
+                    raise Gap(f"walking to {target}: stuck at {place(last)}, {round(math.dist(last, goal))} away from it; there is {self.around(last)}")
         finally:
             if self.held:
                 try:
@@ -284,7 +321,8 @@ class Bot:
             try:
                 self.do(move)
                 self.log.append(f"  move {move}: done")
-                failed[move] = failed.get(move, 0) + 0.5        # done, and yet it still fits: not for ever
+                if not self.moves[move].get("many"):            # done, and yet it still fits: not for ever, unless it knows its own end
+                    failed[move] = failed.get(move, 0) + 0.5
             except Gap as e:
                 if not gone():
                     failed[move], last = failed.get(move, 0) + 1, f"move {move}: {str(e)[:300]}"
@@ -492,6 +530,7 @@ def run(root: Path, name: str, do, scene: str = "", seconds: int = 120, save: st
                 with link:
                     bot = Bot(link, folder, name, seen(root), watched, game_axes(root))
                     try:
+                        bot.root = root
                         bot.moves = {f.stem: routine(f, "do") for f in sorted((root / ".game/moves").glob("*.py"))}
                         do(bot)
                         held = bot.ask(["held"])[0] if hold else []

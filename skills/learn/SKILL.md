@@ -15,7 +15,11 @@ A move is one Python file, .game/moves/short_name.py, that works in every scene 
 
     def do(bot):            # plays it as a player could, with the controls only, and ends with what has to be so
         ...
-        bot.until(lambda b: not when(b), "the puzzle to be solved", 5)
+        bot.aim(x, y) aims that way at any angle with a controller's stick and holds it; press what throws; aim(0, 0) lets go
+      (bot.point() moves no real cursor, so a game that asks where the cursor is does not see it: use aim there)
+   bot.tick(frames, (path, "property"), ...) -> [values] after that many frames of 60 a second; quick, for what has to be timed
+   bot.use(path) goes up to it, faces it and uses it   bot.finish() plays the scene to its end with all moves that fit
+   bot.until(lambda b: not when(b), "the puzzle to be solved", 5)
 
 1. Read the code of the mechanic, and only that: what starts it, what the player does, what wins, what loses. Ask the game for the
    solution (which object is next, where the shot is) instead of guessing from pictures, and never write a scene's own names or places
@@ -33,6 +37,10 @@ A move is one Python file, .game/moves/short_name.py, that works in every scene 
    game, and change no file outside .game/. After eight runs stop, keep the move if it works somewhere, and say in its first lines
    where it does not.
 4. Delete the try_ routines you made. Say in three lines what the move does, where it worked, and where not.
+
+When it stalls or dies in one spot, look at that spot in the level before you change any code: the report tells what the engine has there
+(taken from ..., there was ...; stuck at ..., there is ...), bot.around((x, y)) asks it, bot.shot("name.png") takes a picture, and the
+scene file has the rest. What you did not understand is usually there: a hazard, a trigger, a wall that cannot be seen.
 
 What the bot can do, all positions in the game's own units; keys are named as the game's controls:
    bot.nodes("script_file.gd" or class) -> paths      bot.value(path or name, "property") -> now; nodes come as paths, positions as [x, y]

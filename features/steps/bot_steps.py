@@ -181,3 +181,15 @@ def _(c, name):
 
 @when("the bot plays the field to its end")
 def _(c): bot(c, "--finish", "field.tscn")
+
+
+@given("a wall with no way around it")
+def _(c): plan(c, wall="closed")
+
+
+@given('the routine "{name}" that aims to 3 right and 4 down and notes the stick')
+def _(c, name): write(c, name, 'def play(bot):\n    bot.aim(3, 4)\n    bot.log.append(f"stick {bot.value(\'/root/Field/Farmer\', \'stick\')}")\n')
+
+
+@given("a game without a stick to aim")
+def _(c): plan(c, no_stick=True)

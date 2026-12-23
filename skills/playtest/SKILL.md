@@ -20,6 +20,10 @@ top folder:
    NO LONGER EXPECTED, put it back. If you cannot tell which it is, ask.
 4. After five tries at one routine stop, and say what you learned about the game.
 
+When it stalls or dies in one spot, look at that spot in the level before you change any code: the report tells what the engine has there
+(taken from ..., there was ...; stuck at ..., there is ...), bot.around((x, y)) asks it, bot.shot("name.png") takes a picture, and the
+scene file has the rest. What you did not understand is usually there: a hazard, a trigger, a wall that cannot be seen.
+
 What a routine can call, all positions in the game's own units:
    bot.walk_to(name or (x, y), near=80, seconds=30, unless=None)   finds its way; unless=lambda b: ... stands still while that is true
    bot.press(control or key, seconds=0.05)   bot.click(x, y)   bot.click_text(text)   bot.talk(control) -> what was said

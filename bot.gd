@@ -76,6 +76,8 @@ func _obey(o: Array) -> Variant:
 			var n := root.get_node_or_null(o[1])
 			return _plain(n.get_indexed(NodePath(o[2])) if n else null)
 		"nodes": return _nodes(root, o[1], [])
+		"stick": return _stick(o[1])
+		"around": return _around(Vector2(o[1], o[2]), o[3])
 		"held": return _held
 		"axis":
 			var way: PackedStringArray = o[1].split("/", true, 1)
@@ -143,6 +145,37 @@ func _plain(v: Variant) -> Variant:
 	if v is Array or typeof(v) >= TYPE_PACKED_BYTE_ARRAY:
 		return Array(v).map(_plain)
 	return v if v is bool or v is float or v is int or v == null else str(v)
+
+## Tilts a stick of a game controller as far as each action says, from 0 to 1. False if no stick does these actions.
+func _stick(actions: Dictionary) -> bool:
+	var tilt := {}
+	for action: String in actions:
+		for e in InputMap.action_get_events(action) if InputMap.has_action(action) else []:
+			if e is InputEventJoypadMotion:
+				tilt[e.axis] = tilt.get(e.axis, 0.0) + signf(e.axis_value) * actions[action]
+				break
+	for axis: int in tilt:
+		var e := InputEventJoypadMotion.new()
+		e.axis = axis as JoyAxis
+		e.axis_value = tilt[axis]
+		Input.parse_input_event(e)
+	return not tilt.is_empty()
+
+## What the game has at a place, seen or not: walls, areas that hurt or trigger something, bodies.
+func _around(at: Vector2, reach: float) -> Array:
+	var circle := CircleShape2D.new()
+	circle.radius = reach
+	var ask := PhysicsShapeQueryParameters2D.new()
+	ask.shape = circle
+	ask.transform = Transform2D(0, at)
+	ask.collide_with_areas = true
+	ask.collision_mask = 0xFFFFFFFF
+	var out := []
+	for hit: Dictionary in root.world_2d.direct_space_state.intersect_shape(ask, 24):
+		var n: Node = hit.collider
+		if not n.is_in_group("player"):
+			out.append({"path": str(n.get_path()), "class": n.get_class(), "layers": n.get("collision_layer"), "made_by": _made_by(n)})
+	return out
 
 ## The nodes of a class, or with a script of this name, whether they can be seen or not.
 func _nodes(n: Node, what: String, out: Array) -> Array:
