@@ -82,3 +82,60 @@ Feature: A playtester that costs no tokens
     And it says "Guard1, made by people/guard1.gd"
     And it does not say "people/farmer.gd"
     And it does not say "people/flag.gd"
+
+  Scenario: The player's picture is judged with its polish: an effect that is lost is told by name
+    Given the routine "look" that looks at the field, accepted
+    And the clouds are lost
+    When the bot plays
+    Then it says "LOOKS DIFFERENT at field"
+    And it says "light, weather or another effect, not the things under it"
+    And it says "effects no longer there: Clouds"
+    And it does not say "made by"
+
+  Scenario: Night is not a fault of the day, but a spot not seen before
+    Given a game whose hour changes how it looks
+    And the routine "look" that looks at the field, accepted
+    And it is now 22 o'clock in the game
+    When the bot plays
+    Then it says "picture field was not seen before at hour 22"
+    And it says "are as at hour 10"
+    And it does not say "LOOKS DIFFERENT"
+
+  Scenario: At a spot not seen before, the things in it are still compared
+    Given a game whose hour changes how it looks
+    And the routine "look" that looks at the field, accepted
+    And it is now 22 o'clock in the game
+    And the guard is drawn in another colour
+    When the bot plays
+    Then it says "Guard1, made by people/guard1.gd"
+    And it does not say "people/farmer.gd"
+
+  Scenario: Each spot keeps its own picture, and the hour goes round
+    Given a game whose hour changes how it looks
+    And the routine "look" that looks at the field, accepted
+    When the bot plays at hour 23.9 and accepts
+    And it is now 0.1 o'clock in the game
+    And the bot plays
+    Then it does not say "not seen before"
+    And it does not say "LOOKS DIFFERENT"
+    When it is now 10 o'clock in the game
+    And the bot plays
+    Then it does not say "not seen before"
+    And it does not say "LOOKS DIFFERENT"
+
+  Scenario: A move, once known, is used wherever it fits
+    Given the move "beat_guard" that hits a guard three times
+    When the bot roams and writes
+    Then it says "move beat_guard: done"
+    And it says "written, and played again: .game/routines/go_to_beat_guard.py"
+
+  Scenario: A move that does not work out is told, and the rest is still explored
+    Given the move "beat_guard" that hits a guard three times from too far away
+    When the bot roams
+    Then it says "move beat_guard: expected: the guard is beaten"
+    And it says "Farmer (people/farmer.gd): interact"
+
+  Scenario: A routine that asks for a move nobody has written is a gap
+    Given the routine "win" that uses the move "beat_dragon"
+    When the bot plays
+    Then it says "there is no move 'beat_dragon' in .game/moves/; there is none"

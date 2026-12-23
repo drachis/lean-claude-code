@@ -27,6 +27,8 @@ What a routine can call, all positions in the game's own units:
    bot.me["at"]   bot.thing(name)["at"]   bot.things(name or group)   bot.texts   bot.scene   bot.value(name, property)
    bot.expect(true or false, "what")   bot.expect_text(text)   bot.expect_scene(part)   bot.see(name)
 bot.me, things and texts are as of the last call that let time pass; inside unless use bot.value, which asks the game each time.
-If a picture differs though nothing changed, something in it follows the clock or chance. Hold it from the start, at the top of the
-routine: hold = {"Weather": {"use_system_time": False}} (node name, property, value; set before the node is ready).
+If a picture differs though nothing was changed, the game changes by design along some axis, such as the time of day, the weather or the
+story. Leave its clock running. Describe the axis in .game/axes.json (${CLAUDE_PLUGIN_ROOT}/docs/playtest.md shows how), so that pictures
+are compared with those from the same place on it. "Not seen before" is no fault: show the picture, and offer --accept. To test one
+hour on purpose, use --at "time of day=22", or for one routine hold = {"Weather": {"start_time": 22}} at its top.
 Read the code of the thing that is in the way for the properties to ask for. The names of guards, doors and people are in the scene.

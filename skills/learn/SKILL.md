@@ -1,0 +1,44 @@
+---
+name: learn
+description: Teach the game's playtester one mechanic, such as a kind of puzzle or a fight, as a move it can use everywhere that mechanic occurs.
+argument-hint: "MECHANIC [scenes to try it in]"
+disable-model-invocation: true
+---
+The game's playtester is a script that can walk, talk and look, but does not know how this game is won. Teach it one mechanic: $ARGUMENTS
+
+A move is one Python file, .game/moves/short_name.py, that works in every scene with that mechanic, not only in the one you try it in:
+
+    """Solves a puzzle in which objects are struck in the right order"""
+
+    def when(bot):          # is there one here, not done yet? Asked in every scene, so it must be quick and never raise
+        return any(not bot.value(p, "solved") for p in bot.nodes("order_puzzle.gd"))
+
+    def do(bot):            # plays it as a player could, with the controls only, and ends with what has to be so
+        ...
+        bot.until(lambda b: not when(b), "the puzzle to be solved", 5)
+
+1. Read the code of the mechanic, and only that: what starts it, what the player does, what wins, what loses. Ask the game for the
+   solution (which object is next, where the shot is) instead of guessing from pictures, and never write a scene's own names or places
+   into the move.
+2. Write the move, and try it with a throw-away routine in each scene, where the file name begins with try_ and the
+   name of your move:
+     scene = "path/to/scene.tscn"
+     def play(bot):
+         bot.dismiss()              # the opening talk
+         bot.do("short_name")
+   Run it from the project's top folder:
+     uv run --no-project --python 3.12 --with opencv-python-headless "${CLAUDE_PLUGIN_ROOT}/bot.py" . try_one try_two
+   A GAP says where it stopped, with a picture. Print what you need with bot.log.append("...").
+3. It is done when it works twice in at least two scenes. The game has to be beaten with the controls: never change a value of the
+   game, and change no file outside .game/. After eight runs stop, keep the move if it works somewhere, and say in its first lines
+   where it does not.
+4. Delete the try_ routines you made. Say in three lines what the move does, where it worked, and where not.
+
+What the bot can do, all positions in the game's own units; keys are named as the game's controls:
+   bot.nodes("script_file.gd" or class) -> paths      bot.value(path or name, "property") -> now; nodes come as paths, positions as [x, y]
+   bot.walk_to(path, name or (x, y), near=80, seconds=30, unless=lambda b: ...)   finds its way, stands still while unless is true
+   bot.press(control, seconds=0.05)   bot.hold({bot.keys_of(control), ...}) until bot.hold(set())   bot.wait(seconds)
+   bot.point(x, y) aims the mouse, bot.click(x, y, right=False) clicks: places on the screen, as in thing["screen"]
+   bot.until(lambda b: ..., "what", seconds)   bot.expect(true or false, "what")   bot.me["at"]   bot.texts   bot.scene
+   bot.things(name or group) -> [{"path", "at", "screen", "groups"}]   bot.dismiss()   bot.do("another move")
+bot.me, things and texts are as of the last call that let time pass; bot.value asks the game at that moment.

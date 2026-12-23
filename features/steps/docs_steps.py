@@ -57,9 +57,9 @@ def _(c, name):
     commit(c, "As the documents say")
 
 
-@then("every option of lean.py and game.py in the documents exists")
+@then("every option of lean.py, game.py and bot.py in the documents exists")
 def _(c):
-    shown = [(prog, flag) for name in DOCS for row in re.findall(r"(?:^|`)[^`\n]*?((?:lean|game)\.py [^`\n]*)", text(name), re.M)
+    shown = [(prog, flag) for name in DOCS for row in re.findall(r"(?:^|`)[^`\n]*?((?:lean|game|bot)\.py [^`\n]*)", text(name), re.M)
              for prog in [row.split(".")[0]] for flag in re.findall(r"(?<!\S)--[a-z-]+", row)]
     assert len(shown) > 5, shown
     for prog, flag in shown:

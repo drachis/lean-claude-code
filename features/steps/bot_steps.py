@@ -3,7 +3,7 @@ import os
 import subprocess
 import sys
 
-from behave import given, then, when
+from behave import given, step, then, when
 
 from play_steps import plan, tracked
 from steps import ROOT, sh
@@ -128,3 +128,41 @@ def _(c): assert pressed(c).count("X") >= 2, pressed(c)
 
 @given('"{name}" holds the guard\'s {what} to {n:d}')
 def _(c, name, what, n): write(c, name, f'hold = {{"Guard1": {{"{what}": {n}}}}}\n\n\ndef play(bot):\n    bot.see("field")\n')
+
+
+@given("the clouds are lost")
+def _(c): plan(c, clouds=False)
+
+
+@given("a game whose hour changes how it looks")
+def _(c):
+    f = c.root / ".game/axes.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"hour": {"of": "Sky", "value": "hour", "near": 0.4, "around": 24, "set": {"Sky": {"hour": "{}"}}}}), "utf-8")
+
+
+@step("it is now {hour:g} o'clock in the game")
+def _(c, hour): plan(c, hour=hour)
+
+
+@when("the bot plays at hour {hour:g} and accepts")
+def _(c, hour): bot(c, "--at", f"hour={hour}", "--accept")
+
+
+@given('the move "{name}" that hits a guard three times{far}')
+def _(c, name, far): beat(c, name, walk=False)
+
+
+@given('the move "{name}" that hits a guard three times')
+def _(c, name): beat(c, name, walk=True)
+
+
+def beat(c, name, walk):
+    f = c.root / f".game/moves/{name}.py"
+    f.parent.mkdir(parents=True)
+    f.write_text("def when(bot):\n    return bot.nodes('guard.gd') != []\n\n\ndef do(bot):\n" + "    bot.walk_to('Guard1', near=90)\n" * walk
+                 + "    for _ in range(3):\n        bot.press('attack')\n    bot.expect(bot.value('Guard1', 'hits') == 3, 'the guard is beaten')\n", "utf-8")
+
+
+@given('the routine "{name}" that uses the move "{move}"')
+def _(c, name, move): write(c, name, f'def play(bot):\n    bot.do("{move}")\n')

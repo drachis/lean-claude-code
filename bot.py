@@ -58,10 +58,11 @@ class Gap(Exception):
 class Bot:
     """Plays one run of a game. The game stands still between two calls."""
 
-    def __init__(self, link: socket.socket, folder: Path, name: str, seen: Path, watched: bool = False):
-        self.link, self.folder, self.name, self.seen, self.watched = link, folder, name, seen, watched
+    def __init__(self, link: socket.socket, folder: Path, name: str, seen: Path, watched: bool = False, axes: dict | None = None):
+        self.link, self.folder, self.name, self.seen, self.watched, self.axes = link, folder, name, seen, watched, axes or {}
         self.rows = link.makefile("r", encoding="utf-8")
         self.frames, self.held, self.log, self.changes, self.now = 0, set(), [], [], {}
+        self.moves: dict[str, dict] = {}    # what it knows of this game, from .game/moves/
         self.found: list[dict] = []         # what roaming found, for a routine
         self.gaps_picture: Path | None = None
         self.wait(0.1)
@@ -126,8 +127,18 @@ class Bot:
         return 0 <= t["screen"][0] <= self.now["size"][0] and 0 <= t["screen"][1] <= self.now["size"][1]
 
     def value(self, name: str, what: str):
-        """What the game knows of a thing right now, by the name of its property, such as velocity or state."""
-        return self.ask(["value", self.thing(name)["path"], what])[0]
+        """A property of a thing as it is this moment, given by name or by its path. A node comes as its path, a position as [x, y]."""
+        return self.ask(["value", name if name.startswith("/") else self.thing(name)["path"], what])[0]
+
+    def nodes(self, what: str) -> list[str]:
+        """The paths of all nodes of a class, or with a script of this file name, also those that cannot be seen."""
+        return self.ask(["nodes", what])[0]
+
+    def do(self, move: str, *how):
+        """Uses a move from .game/moves/: how one kind of thing in this game is done, such as winning a fight or solving a kind of puzzle."""
+        if move not in self.moves:
+            raise Gap(f"there is no move {move!r} in .game/moves/; there is {', '.join(self.moves) or 'none'}")
+        return self.moves[move]["do"](self, *how)
 
     # ---- pressing things
 
@@ -151,6 +162,11 @@ class Bot:
         self.ask(["mouse", x, y], ["button", x, y, True, right])
         self.on(2)
         self.ask(["button", x, y, False, right])
+        return self.on(2)
+
+    def point(self, x: float, y: float) -> dict:
+        """Moves the mouse there on the screen, without pressing: to aim, in games that aim with it."""
+        self.ask(["mouse", x, y])
         return self.on(2)
 
     def click_text(self, text: str) -> dict:
@@ -244,6 +260,21 @@ class Bot:
             at = came[at]
         return out[::-1]
 
+    def on_the_scene(self) -> bool:
+        return any("player" in t["groups"] or t["name"].lower() == "player" for t in self.now["things"])
+
+    def dismiss(self, seconds: float = 40) -> list[str]:
+        """Goes through what a scene opens with, until pressing on brings nothing new. Returns what was said."""
+        go_on = next((a for w in ("dialogue_next", "next", "advance", "accept", "interact") for a in self.now["controls"] if w in a.lower()), None)
+        said, still, end = [], 0, self.seconds + seconds
+        while go_on and self.texts and still < 2 and self.seconds < end:
+            before = self.texts
+            self.press(go_on)
+            self.wait(0.6)
+            said += [t for t in before if t not in self.texts and t not in said]
+            still = still + 1 if self.texts == before else 0
+        return said
+
     def talk(self, action: str = "interact", seconds: float = 30) -> list[str]:
         """Starts a talk and goes through it to its end. Returns what was said."""
         end, before = self.seconds + seconds, None
@@ -285,32 +316,70 @@ class Bot:
 
     # ---- seeing
 
-    def shot(self, name: str, calm: bool = False) -> Path:
-        """The screen in a file. calm: without light, weather and particles, which are there or not for no fault of anyone's."""
-        self.ask(["calm" if calm else "shot", name])
+    def shot(self, name: str) -> Path:
+        self.ask(["shot", name])
         return self.folder / name
 
+    def spot(self) -> dict:
+        """Where on the game's axes of change it is now: the time of day, the season, how far the story is."""
+        return dict(zip(self.axes, self.ask(*(["axis", a["of"], a["value"]] for a in self.axes.values())))) if self.axes else {}
+
     def see(self, name: str) -> list[dict]:
-        """Compares the screen with how it looked when it was accepted. What moves by itself is left out. A change does not end
-        the routine; it is told, with the files that draw what changed."""
+        """Compares the screen, as the player sees it, with how it looked when it was accepted at the same spot on the game's axes. What
+        moves by itself is left out. A second picture without light and weather tells whether a thing or an effect changed; and at a spot not
+        seen before only that one is compared. A change does not end the routine; it is told, with the files that draw what changed."""
         import look_cv
-        shots = []
+        now: dict = {"picture": name, "shots": [], "calm": [], "moods": [], "spot": self.spot(), "found": []}
         for n in range(SHOTS):
-            shots.append(self.shot(f"{name}.{n}.png", calm=True))
+            now["shots"].append(self.shot(f"{name}.{n}.png"))
+            now["moods"] = sorted({*now["moods"], *self.ask(["calm", f"{name}.calm.{n}.png"])[0]})
+            now["calm"].append(self.folder / f"{name}.calm.{n}.png")
             self.on(13 + 4 * n)                 # not in step with an animation
-        kept = sorted((self.seen / self.name).glob(f"*/{name}.[0-9].png"))
+        self.changes.append(now)
+        kept = [{**json.loads(f.read_text("utf-8")), "folder": f.parent} for f in (self.seen / self.name / name).glob("*/spot.json")]
         if not kept:
-            self.changes.append({"picture": name, "new": True, "shots": shots})
+            now["state"] = "new"
             return []
-        changes = look_cv.changed([str(f) for f in kept], [str(f) for f in shots])
-        boxes = [b for b, _ in changes]
+        best = min(kept, key=lambda k: away(k["spot"], now["spot"], self.axes))
+        same = away(best["spot"], now["spot"], self.axes) <= 1
+        pictures = lambda kind: [str(f) for f in sorted(best["folder"].glob(f"{kind}.*.png"))]
         drawn = self.ask(["drawn"])[0]
-        found = [{"box": b, "kind": kind, "by": None if kind == "light" else owner(b, drawn)} for b, kind in changes]
-        if found:
-            both = self.folder / f"{name}.changed.jpg"
-            look_cv.show(str(kept[0]), str(shots[0]), boxes, str(both))
-            self.changes.append({"picture": name, "new": False, "shots": shots, "found": found, "both": both})
-        return found
+        things = [{"box": b, "kind": kind, "by": owner(b, drawn)} for b, kind in look_cv.changed(pictures("calm"), list(map(str, now["calm"]))) if kind != "light"]
+        if same:
+            for b, kind in look_cv.changed(pictures("shot"), list(map(str, now["shots"]))):
+                thing = kind != "light" and any(over(b, t["box"]) for t in things)
+                now["found"].append({"box": b, "kind": kind if thing or kind == "light" else "effect", "by": owner(b, drawn) if thing else None})
+            now["gone"], now["came"] = (sorted({*x} - {*y}) for x, y in ((best["moods"], now["moods"]), (now["moods"], best["moods"])))
+        else:
+            now["found"] = things
+        now["state"], now["was"] = "same" if same else "elsewhere", best["spot"]
+        if now["found"]:
+            now["both"] = self.folder / f"{name}.changed.jpg"
+            kind = "shot" if same else "calm"
+            look_cv.show(pictures(kind)[0], str(now[kind + "s" if same else kind][0]), [x["box"] for x in now["found"]], str(now["both"]))
+        return now["found"]
+
+
+def away(a: dict, b: dict, axes: dict) -> float:
+    """How far apart two spots are on the axis they differ in most; up to 1 counts as the same."""
+    far = 0.0
+    for name, axis in axes.items():
+        x, y = a.get(name), b.get(name)
+        if isinstance(x, (int, float)) and isinstance(y, (int, float)) and not isinstance(x, bool):
+            d = abs(x - y)
+            if around := axis.get("around"):
+                d = min(d % around, -d % around)
+            far = max(far, d / axis["near"] if axis.get("near") else d and 2 + d)
+        elif x != y:
+            far = max(far, 1000.0)
+    return far
+
+
+def at_spot(spot: dict) -> str:
+    return ", ".join(f"{k} {round(v, 1) if isinstance(v, float) else v}" for k, v in spot.items())
+
+
+def over(a: list, b: list) -> bool: return a[0] < b[0] + b[2] and b[0] < a[0] + a[2] and a[1] < b[1] + b[3] and b[1] < a[1] + a[3]
 
 
 def apart(a: dict, b: dict) -> float: return math.dist(a["at"], b["at"])
@@ -351,8 +420,9 @@ def run(root: Path, name: str, do, scene: str = "", seconds: int = 120, save: st
                 link, _ = wait.accept()
                 link.settimeout(seconds)
                 with link:
-                    bot = Bot(link, folder, name, seen(root), watched)
+                    bot = Bot(link, folder, name, seen(root), watched, game_axes(root))
                     try:
+                        bot.moves = {f.stem: routine(f, "do") for f in sorted((root / ".game/moves").glob("*.py"))}
                         do(bot)
                         held = bot.ask(["held"])[0] if hold else []
                         if lost := [x for n, v in (hold or {}).items() for w in v if (x := f"{n}.{w}") not in held]:
@@ -389,12 +459,50 @@ def seen(root: Path) -> Path:
     return play.home(root) / "seen"
 
 
-def routine(f: Path) -> dict:
-    """The routine in a file: its doc, scene, moment, hold and play."""
+def game_axes(root: Path) -> dict:
+    """What changes in this game by design, from .game/axes.json: {"time of day": {"of": node, "value": property, "near": 0.4, "around": 24,
+    "set": {node: {property: "{}"}}}}. near: how far apart still looks the same; around: where it starts again; set: for --at."""
+    f = root / ".game/axes.json"
+    return json.loads(f.read_text("utf-8")) if f.exists() else {}
+
+
+def put_at(axes: dict, wanted: list[str]) -> dict:
+    """What to hold so that the game starts at a spot, given as ["time of day=22"]."""
+    hold: dict = {}
+    for name, _, value in (w.partition("=") for w in wanted):
+        if not axes.get(name, {}).get("set"):
+            sys.exit(f"no axis {name!r} with a set in .game/axes.json; there is {', '.join(axes) or 'none'}")
+        try:
+            value = json.loads(value)
+        except ValueError:
+            pass
+        for node, props in axes[name]["set"].items():
+            hold.setdefault(node, {}).update({k: value if v == "{}" else v for k, v in props.items()})
+    return hold
+
+
+def keep(root: Path, name: str, c: dict, axes: dict) -> None:
+    """Accepts a picture for its spot; those of other spots stay."""
+    if c["state"] == "same" and not c["found"]:
+        return
+    folder = seen(root) / name / c["picture"]
+    for f in list(folder.glob("*/spot.json")):
+        if away(json.loads(f.read_text("utf-8"))["spot"], c["spot"], axes) <= 1:
+            shutil.rmtree(f.parent)
+    to = folder / f"{time.time_ns():x}"
+    to.mkdir(parents=True)
+    for kind, files in (("shot", c["shots"]), ("calm", c["calm"])):
+        for n, f in enumerate(files):
+            shutil.copy2(f, to / f"{kind}.{n}.png")
+    (to / "spot.json").write_text(json.dumps({"spot": c["spot"], "moods": c["moods"]}), "utf-8")
+
+
+def routine(f: Path, what: str = "play") -> dict:
+    """The routine in a file: its doc, scene, moment, hold and play. Or a move: its doc, when and do."""
     space: dict = {"__file__": str(f), "Gap": Gap, "math": math}
     exec(compile(f.read_text("utf-8"), str(f), "exec"), space)
-    if not callable(space.get("play")):
-        raise ValueError("it has no play(bot)")
+    if not callable(space.get(what)):
+        raise ValueError(f"{f.name} has no {what}(bot)")
     return space
 
 
@@ -416,16 +524,25 @@ def told(r: dict) -> str:
     if r["gap"]:
         out += [f"  {r['gap']}"] + ([f"  at {r['at']}"] if r.get("at") else []) + ([f"  picture: {r['shot']}"] if r.get("shot") else [])
     for c in r["changes"]:
-        if c["new"]:
+        if c["state"] == "new":
             out.append(f"  picture {c['picture']} is new: --accept keeps it")
             continue
+        if c["state"] == "elsewhere":
+            out.append(f"  picture {c['picture']} was not seen before at {at_spot(c['spot'])}: --accept keeps it. Light and effects are not judged; the things in it "
+                       + ("differ from" if c["found"] else "are as") + f" at {at_spot(c['was'])}")
+        if not c["found"]:
+            continue
         out.append(f"  LOOKS DIFFERENT at {c['picture']}: {c['both']}")
-        for x in c["found"][:6]:
+        for x in [x for x in c["found"] if x["kind"] in ("shape", "colour")][:6]:
             by = x["by"]
-            if x["kind"] == "light":
-                out.append("    the light or colour of the whole picture, not the shapes in it")
-                continue
             out.append(("    colour only," if x["kind"] == "colour" else "   ") + f" at {x['box']}: " + (f"{by['path'].rpartition('/')[2]}, made by {', '.join(by['made_by'])}" if by else "nothing the bot knows"))
+        if any(x["kind"] == "light" for x in c["found"]):
+            out.append("    the light or colour of the whole picture")
+        if some := [x["box"] for x in c["found"] if x["kind"] == "effect"]:
+            out.append(f"    light, weather or another effect, not the things under it, at {', '.join(map(str, some[:4]))}")
+        for what, names in (("no longer there", c.get("gone")), ("not there before", c.get("came"))):
+            if names:
+                out.append(f"    effects {what}: {', '.join(names[:6])}")
     return "\n".join(out + r["log"] + [f"  engine: {x.strip()[:300]}" for x in r["engine"][:4]])
 
 
@@ -446,21 +563,43 @@ def roam(bot: Bot, everything: bool = False, most: int = 12) -> None:
     controls = {bot.keys_of(a): a for a in reversed(bot.now["controls"]) if not any(w in a.lower() for w in WALKING)}      # one for a key
     use = next((a for w in PEOPLE for a in bot.now["controls"] if w in a.lower()), None)
     attack = next((a for a in bot.now["controls"] if any(w in a.lower() for w in ATTACKS)), None)
-    met, heard, me = set(), set(), bot.me["path"]
+    met, heard = set(), set()
 
     def whose(t: dict) -> str:
         """A person and the area around them in which they can be talked to are one."""
-        up = [x["path"] for x in bot.now["things"] if x["class"].endswith("Body2D") and t["path"].startswith(x["path"] + "/")]
-        return min(up, key=len, default=t["path"])
+        return t.get("of", t["path"])
 
+    bot.wait(2)
+    if opening := bot.dismiss():
+        heard |= set(opening)
+        bot.log.append("  it opens with: " + "; ".join(repr(x[:160]) for x in opening[:20]))
+    if not bot.on_the_scene():
+        bot.log.append("  there is no player to walk with: " + bot.reads()[:300])
+        return
+    tried: set[str] = set()
+    while move := next((n for n, m in bot.moves.items() if n not in tried and "when" in m and m["when"](bot)), None):
+        tried.add(move)
+        scene = bot.scene
+        try:
+            bot.do(move)
+            bot.log.append(f"  move {move}: done" + (f", and on to {bot.scene}" if bot.scene != scene else ""))
+            bot.found.append({"move": move, "thing": move, "action": "", "scene": scene, "to": bot.scene if bot.scene != scene else "", "said": []})
+        except Gap as e:
+            bot.log.append(f"  move {move}: {str(e)[:300]}")
+        if bot.scene != scene:
+            return
+        heard |= set(bot.dismiss())
+        if not bot.on_the_scene():
+            return
     for _ in range(most):
         bodies = [t for t in bot.things("") if t["class"].endswith("Body2D") or t["class"] == "Area2D"]
-        near = [t for t in bodies if not t["path"].startswith(me) and whose(t) not in met
+        near = [t for t in bodies if not t["path"].startswith(bot.me["path"]) and whose(t) not in met
                 and (bot.on_screen(t) if everything else t["class"] == "CharacterBody2D" or like(t, THINGS))]
         if not near:
             break
         t, scene = near[0], bot.scene
         met.add(whose(t))
+        t = {**t, "name": whose(t).rpartition("/")[2]}
         try:
             bot.walk_to(t["path"], near=90, seconds=12)
         except Gap as e:
@@ -480,7 +619,7 @@ def roam(bot: Bot, everything: bool = False, most: int = 12) -> None:
             if bot.scene != scene or set(said) - heard:
                 heard |= set(said)
                 bot.found.append({"thing": t["name"], "action": a, "scene": scene, "to": bot.scene if bot.scene != scene else "", "said": said})
-                bot.log.append(f"  {t['name']} ({', '.join(t['made_by'][:1])}): {a} -> " + (f"scene {bot.scene}" if bot.scene != scene else "; ".join(repr(x[:70]) for x in said[:4])))
+                bot.log.append(f"  {t['name']} ({', '.join(t['made_by'][:1])}): {a} -> " + (f"scene {bot.scene}" if bot.scene != scene else "; ".join(repr(x[:160]) for x in said[:12])))
             if bot.scene != scene:
                 return
 
@@ -492,7 +631,12 @@ def written(x: dict) -> tuple[str, str]:
     line = max(x["said"], key=len, default="")
     rows = [f'"""{(x["action"] or "go to").capitalize()} with {x["thing"]}, as the bot found it"""', f'scene = {say(x["scene"].removeprefix("res://"))}', "", "", "def play(bot):",
             f'    bot.walk_to({say(x["thing"])}, near=90)']
-    if x["to"]:
+    if x.get("move"):
+        rows.insert(-1, "    bot.dismiss()")
+    if x.get("move"):
+        rows[-1] = f'    bot.do({say(x["move"])})'
+        rows += [f'    bot.expect_scene({say(x["to"].removeprefix("res://"))})'] * bool(x["to"])
+    elif x["to"]:
         rows += [f'    bot.press({say(x["action"])})'] * bool(x["action"]) + [f'    bot.expect_scene({say(x["to"].removeprefix("res://"))})']
     else:
         rows += [f'    said = bot.talk({say(x["action"])})', f'    bot.expect({say(line[:80])} in " ".join(said), {say("to hear: " + line[:80])})']
@@ -508,6 +652,7 @@ def main() -> int:
     ap.add_argument("--write", action="store_true", help="with --roam: write what it finds as routines")
     ap.add_argument("--everything", action="store_true", help="with --roam: every control on everything, as a tester")
     ap.add_argument("--watch", action="store_true", help="play at the speed of the game, to watch it")
+    ap.add_argument("--at", action="append", default=[], metavar="AXIS=VALUE", help="start at a spot on one of the game's axes, such as \"time of day=22\"")
     ap.add_argument("--jobs", type=int, default=3)
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -529,13 +674,16 @@ def main() -> int:
     if wrong := [n for n in a.names if n not in files] or ([] if files else ["any"]):
         sys.exit(f"no routine {', '.join(wrong)} in .game/routines/; there is {', '.join(files) or 'none'}")
 
+    axes = game_axes(root)
+    put = put_at(axes, a.at)
+
     def one(name: str) -> dict:
         try:
             r = routine(files[name])
         except Exception as e:
             return {"name": name, "gap": f"the routine cannot be read: {type(e).__name__}: {e}", "changes": [], "played": 0, "took": 0, "log": [], "engine": []}
         try:
-            return run(root, name, r["play"], r.get("scene", ""), watched=a.watch, hold=r.get("hold"))
+            return run(root, name, r["play"], r.get("scene", ""), watched=a.watch, hold={**r.get("hold", {}), **put})
         except play.CannotPlay as e:
             return {"name": name, "gap": str(e), "changes": [], "played": 0, "took": 0, "log": [], "engine": []}
     with ThreadPoolExecutor(max(1, a.jobs)) as pool:
@@ -545,13 +693,8 @@ def main() -> int:
         if lost := loosened(root, files[r["name"]]):
             print(f"  NO LONGER EXPECTED, compared with the last commit: {'; '.join(sorted(lost))}")
         if a.accept and not r["gap"] and r["changes"]:
-            shutil.rmtree(seen(root) / r["name"], ignore_errors=True)
-            again = one(r["name"])              # twice, as what differs between two runs of the same game is no change
-            for n, c in [(n, c) for n, x in enumerate((r, again)) for c in x["changes"]]:
-                for f in c["shots"]:
-                    to = seen(root) / r["name"] / str(n) / f.name
-                    to.parent.mkdir(parents=True, exist_ok=True)
-                    shutil.copy2(f, to)
+            for c in r["changes"]:
+                keep(root, r["name"], c, axes)
     return any(r["gap"] for r in results)
 
 

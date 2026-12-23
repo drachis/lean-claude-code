@@ -28,7 +28,7 @@ Feature: What the documents say is so
     And it is told "lives in core/door.gd"
 
   Scenario: Every option shown is one the program takes
-    Then every option of lean.py and game.py in the documents exists
+    Then every option of lean.py, game.py and bot.py in the documents exists
 
   Scenario: The install commands name what this repo offers
     Then the install commands match the plugin and its marketplace

@@ -56,6 +56,21 @@ how to talk to people. `play` has listed a game's keys since then. The two areas
 found has only been checked in the scenarios. Of five made-up player remarks, three led to a moment, and one of those three was not
 the best one.
 
+## The playtester
+
+On the same game, Threadbare. All of this ran without a model, except the repair:
+
+- Roaming the village walked up to a villager and heard her out, which the $0.23 session above never managed.
+- A routine that walked straight at the first checkpoint of a stealth level was stopped by a guard, as the $0.53 session had been. A
+  Sonnet session read the guard's code and rewrote the way: $0.36, 37 turns. It passed for us again afterwards, with no model.
+- The village was accepted at 10:00 in the game and played again. Unchanged, nothing was reported. With the shadows of the clouds
+  switched off, it was told as an effect, in one of the two places looked at. At 22:00 it was "not seen before". With a villager moved
+  a little and 22:00 on the clock, she was found, and the scene she is in was named.
+- An earlier version took light and weather off every picture and judged that. It would have missed the clouds, so now it judges what
+  the player sees.
+
+One game and one repair. How often routines break as a game grows, and what that costs, is not known.
+
 Trails have [numbers of their own](trails.md).
 
 ## Measure it on your project

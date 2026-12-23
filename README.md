@@ -1,14 +1,15 @@
 # Lean Claude Code
 
 Helps [Claude Code](https://claude.com/claude-code) sessions find their way in a project that is already built, without reading it
-all over again each time. There are two parts. Use either, or both.
+all over again each time. There are three parts. Use any of them, or all.
 
 | | what it does | for |
 |---|---|---|
 | **[The game's own MCP](docs/game.md)** | Tells a session what your game is *as its players know it*, and where each part lives in the code. Works next to your engine's MCP server | games, in any engine |
+| **[A playtester](docs/playtest.md)** | Plays the game with a script instead of a model, and traces what looks different to the files that draw it | 2D games in Godot 4 |
 | **[Cheaper sessions](docs/cheaper-sessions.md)** | Cuts what a small, well-defined task costs, by leaving out what it does not need | any project |
 
-Python scripts, no packages. You need git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and Claude Code. Works on
+Python scripts, no packages, but for OpenCV in the playtester. You need git, [uv](https://docs.astral.sh/uv/getting-started/installation/) and Claude Code. Works on
 macOS, Linux and Windows.
 
 ## The game's own MCP
@@ -38,6 +39,9 @@ claude plugin install lean@lean-claude-code --scope project
 - `/lean:explore` plays the game and drafts the moments from what it saw. In Godot 4 the plugin does the playing: it presses things
   and takes pictures, out of your way. In other engines it needs an MCP server that can do that.
 - `/lean:merge` brings together what several explorers found, each in a part of a large world.
+- `/lean:playtest` runs the game's [playtest routines](docs/playtest.md), for no tokens, and has the session repair those that lost
+  their way.
+- `/lean:learn` teaches the playtester one mechanic of your game, such as a kind of puzzle or a fight.
 - `/lean:retro` proposes corrections from what finished tasks were asked and where they ended up. You approve them.
 
 Your game's repo holds only the description. The tooling stays in the plugin, and the files are small so that several people can
@@ -60,6 +64,7 @@ which tests cover which file, and remembers where earlier work went. [What each 
 | | result | how sure |
 |---|---|---|
 | Cheaper sessions | **61% less** per task from the files alone, **77%** with everything on; every run passed | 8 small tasks in one project, one run each, Sonnet |
+| The playtester | Runs for no tokens. A Sonnet session repaired a routine that a guard had stopped, for $0.36, and it has passed since | one game, one repair |
 | Trails | The right file among five guesses for 64% to 74% of past commits. **No gain seen in live sessions** | 543 commits in two projects; 6 bugs live |
 | The game's own MCP | An agent can play a game, or a part of one, and draft its moments for $0.18 to $0.53. **No saving shown yet** | three games; a draft still needs a person |
 

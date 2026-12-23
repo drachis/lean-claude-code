@@ -1,7 +1,7 @@
 [project]
 name = "lean-claude-code"
 version = "0.1.0"
-description = "A cheaper Claude Code setup for small code tasks, and a bench to check it on your own project"
+description = "Helps Claude Code sessions find their way in a game or another project that is already built"
 requires-python = "==3.12.*"
 dependencies = []
 

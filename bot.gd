@@ -74,9 +74,16 @@ func _obey(o: Array) -> Variant:
 		"at": return o.slice(1).map(_at)
 		"value":
 			var n := root.get_node_or_null(o[1])
-			var v: Variant = n.get(o[2]) if n else null
-			return [v.x, v.y] if v is Vector2 else v if v is bool or v is float or v is int or v == null else str(v)
+			return _plain(n.get_indexed(NodePath(o[2])) if n else null)
+		"nodes": return _nodes(root, o[1], [])
 		"held": return _held
+		"axis":
+			var way: PackedStringArray = o[1].split("/", true, 1)
+			var n := root.find_child(way[0], true, false)
+			if n and way.size() > 1:
+				n = n.get_node_or_null(way[1])
+			var v: Variant = n.get_indexed(NodePath(o[2])) if n else null
+			return v if v is bool or v is float or v is int or v == null else str(v)
 		"drawn": return _drawn(root, [])
 		"grid": return _grid(o[1], Vector2(o[2], o[3]), int(o[4]), o[5])
 		"shot", "calm":
@@ -86,9 +93,13 @@ func _obey(o: Array) -> Variant:
 			var image := root.get_texture().get_image()
 			for b: Array in back:
 				b[0].set(b[1], b[2])
+			var moods := {}
+			for b: Array in back:
+				moods[("%s/%s" % [b[0].owner.name, b[0].name] if b[0].owner else String(b[0].name)) if b[0] is Node else "the environment"] = true
 			image.convert(Image.FORMAT_RGB8)
 			image.resize(int(root.get_visible_rect().size.x), int(root.get_visible_rect().size.y))
-			return image.save_png(_out.path_join(o[1])) == OK
+			image.save_png(_out.path_join(o[1]))
+			return moods.keys()
 	return null
 
 ## Takes light, weather and other moods off the picture; gives [what, property, value] to put them back. No time passes in the game.
@@ -117,9 +128,34 @@ func _drifts(n: Node) -> bool:
 	var by: Shader = n.material.shader
 	if by == null or not by.code.contains("TIME"):
 		return false
+	if n.get_parent() is Parallax2D and n.get_parent().repeat_size != Vector2.ZERO:       # a tile, laid out over the whole screen
+		return true
 	var screen := root.get_visible_rect()
 	var box: Rect2 = n.get_global_transform_with_canvas() * (n.get_rect() if n is Sprite2D else Rect2(Vector2.ZERO, n.size))
 	return box.intersection(screen).get_area() > screen.get_area() * 0.6
+
+## A value of the game as JSON can hold it: a node as its path.
+func _plain(v: Variant) -> Variant:
+	if v is Vector2 or v is Vector2i:
+		return [v.x, v.y]
+	if v is Node:
+		return str(v.get_path())
+	if v is Array or typeof(v) >= TYPE_PACKED_BYTE_ARRAY:
+		return Array(v).map(_plain)
+	return v if v is bool or v is float or v is int or v == null else str(v)
+
+## The nodes of a class, or with a script of this name, whether they can be seen or not.
+func _nodes(n: Node, what: String, out: Array) -> Array:
+	var by: Script = n.get_script()
+	var is_one := n.is_class(what)
+	while by and not is_one:
+		is_one = by.get_global_name() == what or by.resource_path.get_file() == what
+		by = by.get_base_script()
+	if is_one:
+		out.append(str(n.get_path()))
+	for c in n.get_children():
+		_nodes(c, what, out)
+	return out
 
 func _at(path: String) -> Variant:
 	var n := root.get_node_or_null(path) as Node2D
@@ -144,7 +180,8 @@ func _gather(n: Node, things: Array, texts: Array) -> void:
 	if n is Node2D and n != current_scene and (n.scene_file_path != "" or n.get_script() or n is CollisionObject2D):
 		var at: Vector2 = n.get_global_transform_with_canvas().origin
 		things.append({"name": str(n.name), "path": str(n.get_path()), "class": n.get_class(), "groups": n.get_groups().map(func(g): return str(g)),
-			"at": [n.global_position.x, n.global_position.y], "screen": [at.x, at.y], "made_by": _made_by(n)})
+			"at": [n.global_position.x, n.global_position.y], "screen": [at.x, at.y], "made_by": _made_by(n),
+			"of": str(n.owner.get_path()) if n.owner and n.owner != current_scene and n.scene_file_path == "" else str(n.get_path())})
 	elif n is Control and n.get("text"):
 		var at: Vector2 = n.get_global_transform_with_canvas() * (n.size / 2)
 		if root.get_visible_rect().has_point(at) and n.modulate.a > 0.1:
