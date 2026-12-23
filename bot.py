@@ -64,6 +64,7 @@ class Bot:
         self.rows = link.makefile("r", encoding="utf-8")
         self.frames, self.held, self.log, self.changes, self.now = 0, set(), [], [], {}
         self.was, self.taken = None, []     # where the player last was, and the places it was suddenly taken from
+        self.visited: set[str] = set()      # the scenes it has finished
         self.root = folder                  # the game's folder, set by run()
         self.moves: dict[str, dict] = {}    # what it knows of this game, from .game/moves/
         self.found: list[dict] = []         # what roaming found, for a routine
@@ -229,7 +230,7 @@ class Bot:
     def walk_to(self, target: str | tuple[float, float], near: float = 80, seconds: float = 30, unless=None) -> dict:
         """Walks to a thing, or a place in the world, around what is in the way. unless: a test of the bot; while it is true,
         the player stands still, such as while a guard looks this way. In it, use value(), as the rest is read only now and then."""
-        end, stuck, last, route, at_step = self.seconds + seconds, 0, None, [], 0
+        end, stuck, last, route, at_step, wide = self.seconds + seconds, 0, None, [], 0, False
         ways = {n: self.way(n) for n in ("left", "right", "up", "down")}
         goal, here, me = self.thing(target)["at"] if isinstance(target, str) else target, self.me["at"], self.me["path"]
         paths = [me, self.thing(target)["path"]] if isinstance(target, str) else [me]
@@ -242,8 +243,8 @@ class Bot:
                     self.hold(set())
                     self.on(4)
                     continue
-                if not route or at_step % 20 == 0:
-                    route = self.route(here, goal, near)
+                if not route or at_step % 20 == 0 and not wide:
+                    route, wide = self.route(here, goal, near), False
                 at_step += 1
                 while len(route) > 1 and math.dist(here, route[0]) < CELL * 0.6:
                     route.pop(0)
@@ -258,6 +259,8 @@ class Bot:
                 self.moved_to(here, 3)
                 stuck = stuck + 1 if last and math.dist(last, here) < 0.5 else 0
                 last = here
+                if stuck > 20 and not wide and math.dist(here, goal) > 60 * CELL:       # a dead end: look for a way around it, far and wide
+                    route, wide, stuck = self.route(here, goal, near, 200), True, 0
                 if stuck > 40:
                     raise Gap(f"walking to {target}: stuck at {place(last)}, {round(math.dist(last, goal))} away from it; there is {self.around(last)}")
         finally:
@@ -269,9 +272,9 @@ class Bot:
                     pass
         raise Gap(f"walking to {target}: not there after {seconds:g} s, at {place(self.me['at'])}, {round(math.dist(self.me['at'], goal))} away from it")
 
-    def route(self, here: list[float], goal: list[float], near: float) -> list[tuple[float, float]]:
+    def route(self, here: list[float], goal: list[float], near: float, most: int = 60) -> list[tuple[float, float]]:
         """A way through the cells the player's body fits in; to the nearest one that can be reached if the goal cannot."""
-        reach = min(60, max(12, round(math.dist(here, goal) / CELL) + 10))
+        reach = min(most, max(12, round(math.dist(here, goal) / CELL) + 10))
         rows = self.ask(["grid", self.me["path"], *here, reach, CELL])[0]
         if not rows:
             return []
@@ -328,6 +331,7 @@ class Bot:
                     failed[move], last = failed.get(move, 0) + 1, f"move {move}: {str(e)[:300]}"
                     self.log.append("  " + last)
             self.wait(0.5)
+        self.visited.add(start)
         self.log.append(f"  finished: the game went on to {self.scene}")
         return self.scene
 
@@ -355,8 +359,9 @@ class Bot:
         self.hold(set())
         self.wait(0.1)
 
-    def use(self, target: str, action: str = "interact") -> list[str]:
-        """Goes up to a thing, faces it and uses it, from another side if it does not answer. Returns what was said."""
+    def use(self, target: str, action: str = "interact", until=None) -> list[str]:
+        """Goes up to a thing, faces it and uses it, from another side if it does not answer. Returns what was said.
+        until: a test of the bot; an answer after which it is not true came from something else close by, so it tries the next side."""
         x, y = self.value(target, "global_position")
         trouble: Gap | None = None
         for dx, dy in ((-60, 0), (60, 0), (0, 60), (0, -60)):
@@ -373,7 +378,13 @@ class Bot:
             self.press(action)
             self.wait(0.8)
             if self.scene != start or not self.on_the_scene() or any(t not in before for t in self.texts):
-                return self.dismiss()
+                said = self.dismiss()
+                if until and self.scene == start and self.on_the_scene():
+                    self.wait(2)
+                    if self.scene == start and self.on_the_scene() and not until(self):
+                        trouble = Gap(f"{target.rpartition('/')[2]}: something else answered: {'; '.join(said)[:120]}")
+                        continue
+                return said
             at = self.me["at"]                  # held fast: it answers without words
             self.hold({self.way("left" if dx < 0 else "right")})
             self.wait(0.2)

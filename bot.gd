@@ -77,6 +77,7 @@ func _obey(o: Array) -> Variant:
 			return _plain(n.get_indexed(NodePath(o[2])) if n else null)
 		"nodes": return _nodes(root, o[1], [])
 		"stick": return _stick(o[1])
+		"rays": return _rays(int(o[1]), o[2])
 		"around": return _around(Vector2(o[1], o[2]), o[3])
 		"held": return _held
 		"axis":
@@ -145,6 +146,18 @@ func _plain(v: Variant) -> Variant:
 	if v is Array or typeof(v) >= TYPE_PACKED_BYTE_ARRAY:
 		return Array(v).map(_plain)
 	return v if v is bool or v is float or v is int or v == null else str(v)
+
+## For each line, x1, y1, x2, y2 in one long list: 1 if something in those collision layers is in the way.
+func _rays(layers: int, lines: Array) -> String:
+	var space := root.world_2d.direct_space_state
+	var ask := PhysicsRayQueryParameters2D.new()
+	ask.collision_mask = layers
+	var out := PackedStringArray()
+	for i in range(0, lines.size(), 4):
+		ask.from = Vector2(lines[i], lines[i + 1])
+		ask.to = Vector2(lines[i + 2], lines[i + 3])
+		out.append("1" if space.intersect_ray(ask) else "0")
+	return "".join(out)
 
 ## Tilts a stick of a game controller as far as each action says, from 0 to 1. False if no stick does these actions.
 func _stick(actions: Dictionary) -> bool:

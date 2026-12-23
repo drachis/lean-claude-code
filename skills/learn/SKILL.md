@@ -17,6 +17,8 @@ A move is one Python file, .game/moves/short_name.py, that works in every scene 
         ...
         bot.aim(x, y) aims that way at any angle with a controller's stick and holds it; press what throws; aim(0, 0) lets go
       (bot.point() moves no real cursor, so a game that asks where the cursor is does not see it: use aim there)
+   bot.ask(["rays", layers, [x1, y1, x2, y2, ...]])[0] -> "010...": 1 where something in those collision layers is in the way of a line
+   bot.ask(["grid", player, x, y, n, cell])[0] -> 2n+1 rows around (x, y), "1" where the player's body does not fit
    bot.tick(frames, (path, "property"), ...) -> [values] after that many frames of 60 a second; quick, for what has to be timed
    bot.use(path) goes up to it, faces it and uses it   bot.finish() plays the scene to its end with all moves that fit
    bot.until(lambda b: not when(b), "the puzzle to be solved", 5)
