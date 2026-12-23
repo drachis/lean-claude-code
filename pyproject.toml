@@ -1,0 +1,10 @@
+[project]
+name = "lean-claude-code"
+version = "0.1.0"
+description = "A cheaper Claude Code setup for small code tasks, and a bench to check it on your own project"
+requires-python = "==3.12.*"
+dependencies = []
+
+[tool.uv]
+package = false
+python-preference = "only-managed"   # uv fetches this Python, whatever else the machine has

@@ -1,7 +1,7 @@
 """Measure setups against each other on your own project: same tasks, same round, fresh copies.
 
-    python bench/bench.py TASKS.json --project PROJECT --raw main --lean lean --out runs/r1
-    python bench/bench.py --report runs/r1
+    uv run bench/bench.py TASKS.json --project PROJECT --raw main --lean lean --out runs/r1
+    uv run bench/bench.py --report runs/r1
 
 Setups (--setups):
     raw         Claude Code as it comes, on the --raw version of the project
@@ -41,7 +41,7 @@ def git(*args: str, cwd: Path) -> str:
 
 def check(task: dict, where: Path, answer: str) -> tuple[bool, str]:
     """Whether the task was done: every rule the task gives has to hold."""
-    if task.get("unchanged") and git("status", "--porcelain", cwd=where):
+    if task.get("unchanged") and git("status", "--porcelain", "--", ".", ":!.claude/trails", cwd=where):
         return False, "files were changed"
     for words in task.get("reply_has", []):
         if words not in answer:

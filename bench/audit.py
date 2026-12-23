@@ -1,6 +1,6 @@
 """Read stream-json transcripts of headless runs and say where each run's tokens went.
 
-    python bench/audit.py <run.jsonl> ...
+    uv run bench/audit.py <run.jsonl> ...
 
 Per turn: the context the model read (fresh input + cache read + cache write),
 what it wrote, the tool it called and how big that tool's answer was.

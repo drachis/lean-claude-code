@@ -1,4 +1,4 @@
-"""A live page of the token bench runs: python bench/view.py, then open http://127.0.0.1:8770
+"""A live page of the token bench runs: uv run bench/view.py, then open http://127.0.0.1:8770
 
 This file only reads the runs and serves them as JSON; view.html draws them, with Vega-Lite for the charts and
 Pico.css for the page.

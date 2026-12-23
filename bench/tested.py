@@ -1,4 +1,4 @@
-"""How often the sessions that changed files also ran tests: python bench/tested.py runs/r1 "run_tests|pytest" [task ...]
+"""How often the sessions that changed files also ran tests: uv run bench/tested.py runs/r1 "run_tests|pytest" [task ...]
 
 The bench's checks see whether the change was made, not whether the session checked its own work. This shows that.
 """

@@ -5,7 +5,7 @@ A setup that makes small, well-defined code tasks in Claude Code cheaper, and a 
 On eight small tasks in one real project (a Godot game, with Sonnet), the files alone cut the estimated cost by **60%**,
 and everything together by **82%**. Every run passed its check. [Results](#results) and [limits](#limits) are below.
 
-It is two Python scripts with no packages to install.
+It is a few Python scripts. [uv](https://docs.astral.sh/uv/) fetches the Python they need; there are no packages.
 
 ## What it does
 
@@ -16,26 +16,30 @@ It is two Python scripts with no packages to install.
 | Word list | About ten lines you write: what users call things, and what the code calls them | `CLAUDE.md` |
 | 5-minute cache | Writes the prompt cache at the 5-minute price, not the dearer 1-hour one | `lean.py run` |
 | Low effort | `--effort low` | `lean.py run` |
+| Trails (optional) | Hooks that remember where work went, and offer it to later requests that sound alike | `setup --trails` |
 | Short system prompt (optional) | Three sentences in place of Claude Code's own | `--short-prompt` |
 | Three tools (optional) | Only Bash, Read and Edit | `--three-tools` |
 
 ## Set it up
 
-You need Python 3.10+, git, and Claude Code signed in (written against 2.1.353). Commit your project first, so git can
-undo everything. On macOS and Linux, use `python3`.
+You need git, [uv](https://docs.astral.sh/uv/getting-started/installation/), and Claude Code signed in (written against
+2.1.353). It works the same on macOS, Linux and Windows. Commit your project first, so git can undo everything.
 
 **1. Get this repo**
 
 ```
 git clone https://github.com/drachis/lean-claude-code
 cd lean-claude-code
+uv sync
 ```
+
+`uv sync` downloads Python 3.12 if uv does not have it yet and makes a `.venv` here. Your own Python is not touched.
 
 **2. See what would change, then do it.** `{tests}` stands for the test files a session picks.
 
 ```
-python lean.py setup PATH/TO/PROJECT --test-command "pytest {tests}" --dry-run
-python lean.py setup PATH/TO/PROJECT --test-command "pytest {tests}"
+uv run lean.py setup PATH/TO/PROJECT --test-command "pytest {tests}" --dry-run
+uv run lean.py setup PATH/TO/PROJECT --test-command "pytest {tests}"
 ```
 
 - Your own `CLAUDE.md` text and settings are kept. Run it again when tests are added; only its own block is rewritten.
@@ -63,11 +67,50 @@ line went with four needless refactors.
 **4. Start sessions with it.** From the project's folder; anything `lean.py` does not know is passed to `claude`:
 
 ```
-python PATH/TO/lean-claude-code/lean.py run
-python PATH/TO/lean-claude-code/lean.py run --short-prompt --three-tools -p "Make failed uploads retry 5 times"
+uv run --project PATH/TO/lean-claude-code PATH/TO/lean-claude-code/lean.py run
+uv run --project PATH/TO/lean-claude-code PATH/TO/lean-claude-code/lean.py run --short-prompt --three-tools -p "Make failed uploads retry 5 times"
 ```
 
-**To undo it:** revert the commit, or remove the marked block in `CLAUDE.md` and the `deny` entries.
+**To undo it:** revert the commit, or remove the marked block in `CLAUDE.md` and the `deny` entries. For trails, delete
+`.claude/trails/` and the three hooks in `.claude/settings.local.json`.
+
+## Trails, for projects with a long history
+
+Add `--trails` to the setup command. Three hooks then run beside your sessions, and nothing is asked of the model:
+
+- **From git:** a request is matched against the subjects of up to 10,000 past commits, and the files those commits
+  changed are offered as hints. This works from the first session.
+- **From sessions:** the places a session edited, or opened and named in its answer, go into a small map with the words
+  you used. Places used often and lately stay; the rest fade out.
+
+It is all local Python and git, with no model calls, and git is only read. The hints do go into the session's context, up
+to about ten paths. The hooks and the map are yours alone: the map holds words from your requests, so git ignores it, and
+the hooks are in `settings.local.json` because they use this repo's Python by its full path. **Run setup again if you move
+this repo.** Sizes are project settings in `.claude/trails/config.json`.
+
+**Do they help? Finding files: yes, more so with a longer history. Cost: not shown.** We replayed two public projects: each
+of the latest commits was taken as a request, and only the commits before it were searched. How often one of five
+guesses was a file the commit changed:
+
+| history searched | Godot engine (282 commits tried) | guessing its 5 busiest files | TIC-80 (261 tried) | guessing its 5 busiest files |
+|---|---|---|---|---|
+| 25 commits | 5% | 4% | 27% | 39% |
+| 100 | 11% | 6% | 39% | 43% |
+| 400 | 21% | 7% | 47% | 45% |
+| 1,000 | 30% | 9% | 49% | 37% |
+| 3,000 (TIC-80: 2,647) | 41% | 11% | 52% | 29% |
+| 10,000 | 49% | 6% | | |
+| 29,700 | 54% | 5% | | |
+
+- **Below a few hundred commits it is no better than guessing** the busiest files.
+- **Commit subjects are an easy test,** as people who know the code write them. Of six TIC-80 bugs we worded as a user
+  would, an earlier version of the git hints named the right file for two.
+- **Live, we saw no saving.** On those six (12 sessions, that same version, a map made from git alone), a question cost
+  $0.058 with trails and $0.061 without (36 sessions), which is noise. 7 of 12 named the file the real fix changed,
+  against 26 of 36 without, so hints can also mislead.
+- **Not measured:** what a map gains from weeks of your own sessions, which is what it is for.
+
+Check your own project first; it starts no session: `uv run bench/replay.py PATH/TO/PROJECT`
 
 ## Results
 
@@ -107,7 +150,7 @@ read. 14 of 16 runs passed; both misses set the right value and also made a refa
 ## Limits
 
 - **Small tasks only.** One file or a few, with a clear goal. We have not shown this on long or open-ended work.
-- **Other projects are untested.** All of this is one project and mostly Sonnet. Use the bench before relying on it.
+- **Other projects are untested.** The savings are from one project and mostly Sonnet. Use the bench before relying on it.
 - **$ is Claude Code's own estimate at API prices.** How a monthly plan counts cached tokens or other models is not in
   these logs, so the effect on plan limits is unknown.
 - **The 5-minute cache costs more after a break.** If you leave a session idle for over 5 minutes, its context is
@@ -115,8 +158,8 @@ read. 14 of 16 runs passed; both misses set the right value and also made a refa
 - **`--short-prompt` removes Claude Code's own instructions,** including its guidance on being careful with risky
   commands. Use it for contained tasks in a project under git.
 - **The test list is a text match.** It says which tests mention a file, not which ones fully cover it.
-- **What did not help here:** a full map of the code, an index file, notes in every folder, headers in every script,
-  and a map that sessions update as they work. Ten lines of vocabulary did as well or better.
+- **What did not help here:** a full map of the code, an index file, notes in every folder, and headers in
+  every script. Ten lines of vocabulary did as well or better.
 
 ## Measure it on your project
 
@@ -124,8 +167,8 @@ Commit the setup on a branch of its own (here `lean`), write a few tasks with ch
 [bench/tasks.example.json](bench/tasks.example.json), then:
 
 ```
-python bench/bench.py my_tasks.json --project PATH/TO/PROJECT --raw main --lean lean --out runs/r1
-python bench/view.py
+uv run bench/bench.py my_tasks.json --project PATH/TO/PROJECT --raw main --lean lean --out runs/r1
+uv run bench/view.py
 ```
 
 The first prints a table. The second serves charts at http://127.0.0.1:8770, with every run turn by turn; the page
@@ -144,4 +187,5 @@ touched) and `command` (has to exit with 0).
 
 ## Tests
 
-`python -m unittest discover tests` starts no Claude session.
+`uv run python -m unittest discover tests` starts no Claude session. GitHub runs it on macOS, Linux and Windows. The
+measurements above were made on Windows; no real session has been run on macOS yet.
