@@ -90,8 +90,8 @@ passed), files $0.031 (16 of 16), everything $0.017 (16 of 16). Raw ran in earli
 **One larger task,** a change across two systems, varied too much to give a saving: raw cost $0.20 and $0.23, the files
 alone $0.09, $0.09, $0.21 and $0.35, and everything together $0.10 and $0.15.
 
-**Haiku** cost about a tenth of Sonnet with the same files, but read more than twice the tokens, and 14 of 16 runs
-passed. Both misses set the right value and also made a refactor nobody asked for.
+**Haiku 5.5** with the files and the 5-minute cache cost $0.003 a task and read 95k tokens, more than twice what Sonnet
+read. 14 of 16 runs passed; both misses set the right value and also made a refactor nobody asked for.
 
 ## Limits
 
