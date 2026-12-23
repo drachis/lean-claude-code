@@ -25,6 +25,12 @@ Feature: Setting up a project
     When I run setup with "--keep Skill,ToolSearch"
     Then "Skill" and "ToolSearch" are not denied
 
+  Scenario: A project with an engine's MCP server
+    Given the project has an MCP server of its own
+    When I run setup
+    Then "ToolSearch" and "ToolSearch" are not denied
+    And the project's MCP server is still there
+
   Scenario: Only for me
     When I run setup with "--local"
     Then the project's shared settings do not exist

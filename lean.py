@@ -1,7 +1,7 @@
 """A smaller, cheaper Claude Code session for small, well-defined code tasks.
 
     uv run lean.py setup PROJECT --test-command "pytest {tests}"   write the on-disk part into a project
-    uv run lean.py run [--three-tools] [claude arguments ...]   start Claude Code the cheap way
+    uv run lean.py run [--three-tools] [--parts] [claude arguments ...]   start Claude Code the cheap way
 
 `setup` changes two files, and running it again only refreshes its own parts:
     .claude/settings.json   denies the built-in tools a small change does not need (added to any rules already there)
@@ -37,7 +37,7 @@ MANY = 8            # a file named by more tests than this is better served by t
 def is_test(path: str) -> bool:
     *folders, name = path.lower().split("/")
     return (bool({"test", "tests", "__tests__", "spec", "specs"} & set(folders))
-            or re.search(r"^test_|_test\.|\.test\.|\.spec\.|_spec\.", name) is not None)
+            or re.search(r"^test_|_test\.|\.test\.|\.spec\.|_spec\.(?!c$|cc$|cpp$|h$|hpp$)", name) is not None)
 
 
 def plain(word: str) -> str:
@@ -136,11 +136,27 @@ def install_trails(root: Path) -> None:
             f.write("\n.claude/settings.local.json\n")
 
 
+def has_mcp(root: Path) -> bool:
+    """Whether Claude Code has MCP servers here, such as a game engine's. Only looks for them, in the places it keeps them."""
+    def servers(f: Path) -> dict:
+        try:
+            return json.loads(f.read_text("utf-8"))
+        except (OSError, ValueError):
+            return {}
+    mine = servers(Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home()) / ".claude.json")
+    here = mine.get("projects", {}).get(root.as_posix()) or mine.get("projects", {}).get(str(root)) or {}
+    return any(x.get("mcpServers") for x in (servers(root / ".mcp.json"), mine, here))
+
+
 def setup(root: Path, command: str, keep: list[str], local: bool, dry: bool, trails: bool) -> None:
     settings = root / ".claude" / ("settings.local.json" if local else "settings.json")
     rules, mine = read_rules(settings), root / ".claude" / "settings.local.json"
     read_rules(mine)                    # read both before anything is written, so a broken one stops setup cleanly
     denied = rules.setdefault("permissions", {}).setdefault("deny", [])
+    if has_mcp(root) and "ToolSearch" not in keep:
+        keep = [*keep, "ToolSearch"]
+        denied[:] = [t for t in denied if t != "ToolSearch"]
+        print("ToolSearch stays on: this project has MCP servers, and their tools may load through it")
     added = [t for t in DENY if t not in denied and t not in keep]
     denied += added
 
@@ -173,9 +189,32 @@ def claude() -> str:
     return found or sys.exit("The claude command was not found: install Claude Code, or set CLAUDE_CLI to its path.")
 
 
-def cheap(three_tools: bool = False) -> tuple[list[str], dict[str, str]]:
+def with_parts() -> list[str]:
+    """Arguments that add the project's own MCP server (parts.py) to whatever servers the project already has. Reading with
+    it needs no permission; changing files does, as always."""
+    here = Path(__file__).resolve().parent
+    config = here / ".parts.json"       # a file, as JSON in an argument does not survive every shell
+    text = json.dumps({"mcpServers": {"project": {"command": sys.executable, "args": [str(here / "parts.py")]}}})
+    if not config.exists() or config.read_text("utf-8") != text:    # else left alone: another session may be reading it
+        config.write_text(text, "utf-8")
+    return ["--mcp-config", str(config), "--allowedTools", "mcp__project__about,mcp__project__look"]
+
+
+def with_brief() -> list[str]:
+    """Arguments that add a hook: with each request go the parts of the project whose words match it (parts.py --brief)."""
+    here = Path(__file__).resolve().parent
+    config = here / ".parts-hook.json"
+    command = f'"{Path(sys.executable).as_posix()}" "{(here / "parts.py").as_posix()}" --brief'
+    text = json.dumps({"hooks": {"UserPromptSubmit": [{"hooks": [{"type": "command", "command": command, "timeout": 30}]}]}})
+    if not config.exists() or config.read_text("utf-8") != text:
+        config.write_text(text, "utf-8")
+    return ["--settings", str(config)]
+
+
+def cheap(three_tools: bool = False, parts: bool = False, brief: bool = False) -> tuple[list[str], dict[str, str]]:
     """The extra arguments and environment of a cheap session. --tools takes a list, so a flag must follow it."""
-    return (["--tools", "Bash,Read,Edit"] if three_tools else []) + ["--effort", "low"], {"FORCE_PROMPT_CACHING_5M": "1"}
+    return ((["--tools", "Bash,Read,Edit"] if three_tools else []) + (with_parts() if parts else []) + (with_brief() if brief else []) + ["--effort", "low"],
+            {"FORCE_PROMPT_CACHING_5M": "1"})
 
 
 def main() -> int:
@@ -190,6 +229,8 @@ def main() -> int:
     s.add_argument("--dry-run", action="store_true", help="show what would be written")
     r = sub.add_parser("run", help="start Claude Code the cheap way", allow_abbrev=False)
     r.add_argument("--three-tools", action="store_true", help="only Bash, Read and Edit")
+    r.add_argument("--parts", action="store_true", help="add tools that know the project's own parts and how they connect")
+    r.add_argument("--brief", action="store_true", help="send the parts of the project that match along with each request")
     a, rest = p.parse_known_args()
     if a.what == "setup":
         if rest:
@@ -199,7 +240,7 @@ def main() -> int:
             sys.exit(f"{root} is not the top folder of a git project.")
         setup(root, a.test_command, [t.strip() for t in a.keep.split(",")], a.local, a.dry_run, not a.no_trails)
         return 0
-    args, env = cheap(a.three_tools)
+    args, env = cheap(a.three_tools, a.parts, a.brief)
     return subprocess.run([claude(), *args, *rest], env={**os.environ, **env}).returncode
 
 

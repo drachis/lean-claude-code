@@ -1,0 +1,164 @@
+Feature: The project's own parts, over MCP
+  A fresh session asks about the part it will work on, in the project's terms, and gets how it connects to the rest.
+  Everything is read from the files as they are now, so there is no map to keep up to date.
+
+  Background:
+    Given a small game with two systems, a level file and a scene
+
+  Scenario: Starting from nothing
+    When the session asks about ""
+    Then it is told "core/"
+    And it is told "levels/"
+    And the answer is under 3000 characters
+
+  Scenario: A task in plain words leads to the code for it
+    When the session asks about "make the door open more slowly"
+    Then the first file it is told is "core/door.gd"
+    And it is told "tests/test_door.gd"
+
+  Scenario: What a name connects to
+    When the session asks about "open_door"
+    Then it is told "core/door.gd:7"
+    And it is told "core/key.gd"
+
+  Scenario: Who hears a signal, from code and from scenes
+    When the session asks about "opened"
+    Then it is told "core/hud.gd"
+    And it is told "core/room.tscn"
+
+  Scenario: What a file uses and what uses it
+    When the session asks about "core/key.gd"
+    Then it is told "uses core/door.gd (open_door)"
+    And it is told "defines"
+
+  Scenario: A scene in the names an engine's tools take
+    When the session asks about "core/room.tscn"
+    Then it is told "res://core/room.tscn"
+    And it is told "node Walls/Door: Node2D, core/door.gd"
+    And it is told "signal opened from Walls/Door to ., method _on_opened"
+
+  Scenario: What the engine's editor just saved is seen
+    Given the session has asked about "core/room.tscn"
+    When the engine adds a node "Lamp" to "core/room.tscn"
+    And the session asks about "core/room.tscn"
+    Then it is told "node Lamp: Sprite2D"
+
+  Scenario: Ordinary words are not connections
+    When the session asks about "core/key.gd"
+    Then it is not told "hud.gd"
+
+  Scenario: Content is part of the project
+    When the session asks about "levels/one.json"
+    Then it is told "goblins.speed = 3"
+    And it is told "read by core/door.gd"
+
+  Scenario: A value inside content is found by its name
+    When the session asks about "how fast are the goblins, their speed"
+    Then the first file it is told is "levels/one.json"
+    And it is told "goblins.speed = 3 (line 4)"
+
+  Scenario: Older C, with the function's name on a line of its own
+    Given the project has C code in the style of 1993
+    When the session asks about "P_DamageMobj"
+    Then it is told "p_inter.c:2"
+    And it is told "p_spec.c:3 in P_Slime"
+    And it is not told "tests: p_spec.c"
+
+  Scenario: Nothing matches
+    When the session asks about "zeppelin"
+    Then it is told "Nothing"
+
+  Scenario: The answer follows the files
+    Given the session has asked about "open_door"
+    When "core/hud.gd" also calls "open_door"
+    And the session asks about "open_door"
+    Then it is told "core/hud.gd"
+
+  Scenario: Several places in one call
+    When the session looks at "core/door.gd:7-9, core/key.gd"
+    Then it is told "func open_door"
+    And it is told "extends Node"
+
+  Scenario: Searching the text
+    When the session searches for "OPEN_DOOR"
+    Then it is told "core/key.gd:5"
+    And it is told "in use_key"
+
+  Scenario: A change over two files, tested once
+    When the session changes "SPEED = 2" to "SPEED = 1" in "core/door.gd" and "keys = 1" to "keys = 2" in "core/key.gd"
+    Then both files have the new text
+    And the tests ran once, with "tests/test_door.gd"
+
+  Scenario: All or nothing
+    When the session changes "SPEED = 2" to "SPEED = 1" in "core/door.gd" and "not there" to "x" in "core/key.gd"
+    Then it is refused with "nothing was changed"
+    And no file has changed
+
+  Scenario: Text that is there twice
+    When the session changes "opened" to "x" in "core/door.gd" and "keys = 1" to "keys = 2" in "core/key.gd"
+    Then it is refused with "2 times"
+    And no file has changed
+
+  Scenario: Failing tests are shown
+    Given the tests will fail
+    When the session changes "SPEED = 2" to "SPEED = 1" in "core/door.gd" and "keys = 1" to "keys = 2" in "core/key.gd"
+    Then it is told "FAILED"
+
+  Scenario: Windows line endings are kept
+    Given "core/door.gd" has Windows line endings
+    When the session changes "SPEED = 2" to "SPEED = 1" in "core/door.gd" and "keys = 1" to "keys = 2" in "core/key.gd"
+    Then "core/door.gd" still has only Windows line endings
+
+  Scenario Outline: It stays inside the project
+    When the session looks at "<path>"
+    Then it is refused with "not a file of this project"
+
+    Examples:
+      | path            |
+      | ../secret.txt   |
+      | .git/config     |
+      | .env            |
+
+  Scenario: It cannot change git's own files or the session's rules
+    When the session changes "a" to "b" in ".git/config" and "c" to "d" in ".claude/settings.json"
+    Then it is refused with "not a file of this project"
+
+  Scenario: Starting a session with it
+    When I start a session with the parts
+    Then Claude Code is given the project server and may read with it without asking
+    And changing files with it still has to be allowed
+
+  Scenario: Matching parts go along with a request, with nothing asked of the model
+    When I ask "make the door open more slowly" in a session with hints
+    Then the hint names "core/door.gd: open_door:7"
+
+  Scenario Outline: No hint when the request has nothing to do with the code
+    When I ask "<request>" in a session with hints
+    Then there is no hint
+
+    Examples:
+      | request                    |
+      | Write a haiku about autumn |
+      | Thanks, that looks good    |
+      | commit and push it         |
+
+  Scenario: The kept index follows the files
+    Given I have asked "make the door open more slowly" in a session with hints
+    When "core/door.gd" is renamed to "core/gate.gd"
+    And I ask "make the door open more slowly" in a session with hints
+    Then the hint names "core/gate.gd: open_door:7"
+    And the hint does not name "core/door.gd"
+
+  Scenario: The kept index stays out of git
+    Given I have asked "make the door open more slowly" in a session with hints
+    Then git sees no index file
+
+  Scenario: A damaged index does not stop the session
+    Given the index of parts holds rubbish
+    When I ask "make the door open more slowly" in a session with hints
+    Then the hook ends without an error for the session
+    And the hint names "core/door.gd: open_door:7"
+
+  Scenario: Many sessions starting at once
+    When 6 sessions with the parts start at the same moment
+    Then all 6 have started

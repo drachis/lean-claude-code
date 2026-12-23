@@ -8,6 +8,8 @@ Setups (--setups):
     lean        the --lean version (after `lean.py setup`), started normally
     lean@fast   the same, started like `lean.py run`
     lean@max    the same, started like `lean.py run --three-tools`
+    lean@parts  the same, started like `lean.py run --parts`
+    lean@brief  the same, started like `lean.py run --brief`
     notrails    like lean, without the trail hooks
 Every copy gets trails of its own, with no sessions in them, so no run is tipped off by another.
 
@@ -32,7 +34,8 @@ sys.path[:0] = [str(Path(__file__).resolve().parent), str(Path(__file__).resolve
 import lean  # noqa: E402
 import view  # noqa: E402
 
-SETUPS = {"raw": None, "notrails": None, "lean": None, "lean@fast": {}, "lean@max": {"three_tools": True}}
+SETUPS = {"raw": None, "notrails": None, "lean": None, "lean@fast": {}, "lean@max": {"three_tools": True},
+          "lean@parts": {"parts": True}, "lean@brief": {"brief": True}}
 TOOLS = ["Read", "Glob", "Grep", "Edit", "Write", "Bash", "PowerShell"]
 
 
@@ -71,7 +74,7 @@ def run_one(out: Path, commit: str, setup: str, name: str, task: dict, rep: int,
         lean.install_trails(where)
     args, env = ([], {}) if SETUPS[setup] is None else lean.cheap(**SETUPS[setup])
     cmd = [lean.claude(), "-p", "--output-format", "stream-json", "--verbose", "--include-hook-events", "--permission-mode", "acceptEdits",
-           "--strict-mcp-config", "--no-session-persistence", "--model", model, *args, "--allowedTools", *TOOLS]
+           "--strict-mcp-config", "--no-session-persistence", "--model", model, *args, "--allowedTools", *TOOLS, "mcp__project"]
     with log.open("wb") as f:
         subprocess.run(cmd, input=task["prompt"].encode(), stdout=f, stderr=subprocess.STDOUT, cwd=where,
                        env={**os.environ, **env}, timeout=3600)
