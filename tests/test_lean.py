@@ -56,7 +56,7 @@ class Setup(Project):
 
 class Trails(Project):
     def hook(self, mode, **event):
-        return subprocess.run([sys.executable, "-I", str(self.root / ".claude/trails/trails.py"), mode], input=json.dumps(event),
+        return subprocess.run([sys.executable, "-I", str(self.root / ".claude/trails/trails.py"), mode], input=json.dumps({"cwd": str(self.root), **event}),
                               capture_output=True, text=True, encoding="utf-8", check=True).stdout
 
     def work(self, session, prompt, path, new):

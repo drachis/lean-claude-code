@@ -184,10 +184,11 @@ def config() -> dict:
     return {**DEFAULTS, **(json.loads(f.read_text("utf-8")) if f.exists() else {})}
 
 
-def places_in(text: str, root: Path) -> list[tuple[str, str]]:
+def places_in(text: str, root: Path, cwd: str) -> list[tuple[str, str]]:
     """(path, name) of the files a text names, however it writes them: full or relative, / or \\, Class::name or name."""
     text = re.sub(r"\\+", "/", text)
-    for full in {root.as_posix(), root.resolve().as_posix()}:
+    # one folder can have two names (/var and /private/var on a Mac), so the session's own name for it counts too
+    for full in {root.as_posix(), root.resolve().as_posix()} | ({Path(cwd).as_posix()} if cwd and Path(cwd).resolve() == root.resolve() else set()):
         text = re.sub(re.escape(full) + "/", "", text, flags=re.I)
     return [(path, re.split(r"::|\.", name)[-1]) for path, name in PLACE.findall(text.replace("./", ""))]
 
@@ -196,7 +197,7 @@ def note_tool(s: dict, event: dict, root: Path) -> None:
     inp = event.get("tool_input") or {}
     if not inp.get("file_path"):       # a search or a command: the files it named count as looked at
         said = json.dumps([inp, event.get("tool_response", "")], ensure_ascii=False)[:20000]
-        s["seen"] += list(dict.fromkeys(p for p, _ in places_in(said.replace("\\n", " "), root)))[:20]
+        s["seen"] += list(dict.fromkeys(p for p, _ in places_in(said.replace("\\n", " "), root, event.get("cwd", ""))))[:20]
         return
     p = Path(inp["file_path"])
     try:
@@ -213,9 +214,9 @@ def note_tool(s: dict, event: dict, root: Path) -> None:
         s["edited"].append(f"{rel}:{name}" if name else rel)
 
 
-def finish(s: dict, answer: str, root: Path, cfg: dict) -> None:
+def finish(s: dict, answer: str, root: Path, cwd: str, cfg: dict) -> None:
     seen = set(s["seen"])       # a place the answer names counts only if the session looked there
-    named = [p + (f":{n}" if n else "") for p, n in places_in(answer, root) if p in seen]
+    named = [p + (f":{n}" if n else "") for p, n in places_in(answer, root, cwd) if p in seen]
     places = [p for p in dict.fromkeys(s["edited"] + named) if exists(root, p)]
     if not places or len(words(s["request"])) < 2:
         return
@@ -262,7 +263,7 @@ def main() -> None:
             session.write_text(json.dumps(s), "utf-8")
         else:
             session.unlink(missing_ok=True)
-            finish(s, event.get("last_assistant_message") or "", root, cfg)
+            finish(s, event.get("last_assistant_message") or "", root, event.get("cwd", ""), cfg)
 
 
 if __name__ == "__main__":
