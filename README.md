@@ -76,3 +76,7 @@ uv run --group test behave
 
 They use a stand-in for Claude Code, so they cost nothing. GitHub runs them on macOS, Linux and Windows. No real session has been run
 on macOS or Linux yet.
+
+## License
+
+[MIT](LICENSE)
