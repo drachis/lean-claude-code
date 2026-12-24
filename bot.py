@@ -568,8 +568,9 @@ def owner(box: list[int], drawn: list[dict]) -> dict | None:
 
 # ---- a run
 
-def run(root: Path, name: str, do, scene: str = "", seconds: int = 120, save: str = "", watched: bool = False, hold: dict | None = None) -> dict:
-    """Starts the game, gives do(bot) the controls and tells how it went. hold: {node: {property: value}}, set before the node is ready."""
+def run(root: Path, name: str, do, scene: str = "", seconds: int = 120, save: str = "", watched: bool = False, hold: dict | None = None, blind: bool = False) -> dict:
+    """Starts the game, gives do(bot) the controls and tells how it went. hold: {node: {property: value}}, set before the node is ready.
+    blind: without a window or pictures, which spares the graphics card when many run at once."""
     folder = Path(tempfile.mkdtemp(prefix="playtest-"))
     if hold:
         (folder / "hold.json").write_text(json.dumps(hold), "utf-8")
@@ -579,7 +580,7 @@ def run(root: Path, name: str, do, scene: str = "", seconds: int = 120, save: st
     with play.ready(root, not save, seconds, save or f"bot-{name}"[:40], "", scene) as (exe, user, _, _, scene), socket.create_server(("127.0.0.1", 0)) as wait:
         wait.settimeout(40)
         with (folder / "game.log").open("wb") as log:
-            p = subprocess.Popen([exe, "--path", str(root), "--windowed", "--position", "80,80" if watched else "-20000,-20000", "--audio-driver", "Dummy", "--fixed-fps", str(FPS),
+            p = subprocess.Popen([exe, "--path", str(root), *(["--headless"] if blind and not watched else ["--windowed", "--position", "80,80" if watched else "-20000,-20000"]), "--audio-driver", "Dummy", "--fixed-fps", str(FPS),
                                   "--disable-vsync", "--script", str(SCRIPT), "--", str(wait.getsockname()[1]), str(folder), *(["res://" + (first or [scene])[0]] if scene else [])],
                                  stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT, env=play.apart(user), start_new_session=play.os.name != "nt")
             bot = None
@@ -610,7 +611,8 @@ def run(root: Path, name: str, do, scene: str = "", seconds: int = 120, save: st
                         except Gap:
                             pass
                         try:
-                            out["shot"] = bot.shot("gap.png")
+                            if not blind or watched:
+                                out["shot"] = bot.shot("gap.png")
                         except Gap:
                             pass
             except TimeoutError:

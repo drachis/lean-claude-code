@@ -57,6 +57,13 @@ Feature: The project's own parts, over MCP
     Then the first file it is told is "levels/one.json"
     And it is told "goblins.speed = 3 (line 4)"
 
+  Scenario: What is said in the game is part of it
+    Given the farmer's talk "core/farmer.dialogue" with a part "about_goblins"
+    When the session asks about "about_goblins"
+    Then it is told "core/farmer.dialogue:4"
+    When the session asks about "who tells of the goblins that steal turnips"
+    Then the first file it is told is "core/farmer.dialogue"
+
   Scenario: Older C, with the function's name on a line of its own
     Given the project has C code in the style of 1993
     When the session asks about "P_DamageMobj"

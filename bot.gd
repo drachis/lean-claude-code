@@ -87,6 +87,7 @@ func _obey(o: Array) -> Variant:
 		"stick": return _stick(o[1])
 		"go": return _go(o[1], o[2])
 		"rays": return _rays(int(o[1]), o[2])
+		"pong": return _pong(int(o[1]), float(o[2]), o[3], float(o[4]), int(o[5]), o[6])
 		"around": return _around(Vector2(o[1], o[2]), o[3])
 		"held": return _held
 		"axis":
@@ -197,6 +198,74 @@ func _around(at: Vector2, reach: float) -> Array:
 		var n: Node = hit.collider
 		if not n.is_in_group("player"):
 			out.append({"path": str(n.get_path()), "class": n.get_class(), "layers": n.get("collision_layer"), "made_by": _made_by(n)})
+	return out
+
+## Where a square of this size flies that bounces off everything on these layers: for each start [x, y, its way x, y] the points where it turns,
+## [x, y, which box or -1]. boxes: [x, y, half] of what it also hits, though it is on no layer; one with a fourth value ends the flight.
+## No flight between two bounces is longer than far. Where it ends without hitting anything is the last point, with -2.
+func _pong(layers: int, size: float, starts: Array, far: float, most: int, boxes: Array) -> Array:
+	var space := root.world_2d.direct_space_state
+	var ask := PhysicsShapeQueryParameters2D.new()
+	var square := RectangleShape2D.new()
+	square.size = Vector2(size, size)
+	ask.shape = square
+	ask.collision_mask = layers
+	var out := []
+	for st: Array in starts:
+		var at := Vector2(st[0], st[1])
+		var way := Vector2(st[2], st[3]).normalized()
+		var turns := []
+		for _i in most:
+			ask.transform = Transform2D(0.0, at)
+			ask.motion = way * far
+			var part := space.cast_motion(ask)
+			var gone := part[0] * far
+			var normal := Vector2.ZERO
+			var met: Object = null      # what stopped it
+			if part[1] < 1.0:
+				ask.transform = Transform2D(0.0, at + way * (part[1] * far + 0.5))
+				ask.motion = Vector2.ZERO
+				var rest := space.get_rest_info(ask)
+				normal = rest.normal if rest else -way
+				met = instance_from_id(rest.collider_id) if rest else null
+			var which := -1
+			for k in boxes.size():
+				var b: Array = boxes[k]
+				var d := at - Vector2(b[0], b[1])
+				var into := -INF
+				var past := INF
+				var side := Vector2.ZERO
+				for axis in 2:
+					var half: float = b[2] + size / 2.0
+					if absf(way[axis]) < 0.0001:
+						if absf(d[axis]) >= half:
+							past = -INF
+						continue
+					var t: float = (-signf(way[axis]) * half - d[axis]) / way[axis]
+					if t > into:
+						into = t
+						side = Vector2.ZERO
+						side[axis] = -signf(way[axis])
+					past = minf(past, (signf(way[axis]) * half - d[axis]) / way[axis])
+				if into >= 0.0 and into < past and into < gone:
+					gone = into
+					normal = side
+					which = k
+			if which < 0 and met is Node2D:      # a target may be solid itself, and wider than its box
+				for k in boxes.size():
+					if (met as Node2D).global_position.distance_to(Vector2(boxes[k][0], boxes[k][1])) < boxes[k][2]:
+						which = k
+			at += way * gone
+			if normal == Vector2.ZERO:
+				turns.append([at.x, at.y, -2])
+				break
+			turns.append([at.x, at.y, which])
+			if which >= 0 and boxes[which].size() > 3:
+				break
+			if way.dot(normal) < 0.0:
+				way = way.bounce(normal)
+			at += normal * 0.5
+		out.append(turns)
 	return out
 
 ## The nodes of a class, or with a script of this name, whether they can be seen or not.

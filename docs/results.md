@@ -56,6 +56,15 @@ how to talk to people. `play` has listed a game's keys since then. The two areas
 found has only been checked in the scenarios. Of five made-up player remarks, three led to a moment, and one of those three was not
 the best one.
 
+### What it took to describe a whole game
+
+All 18 quests of Threadbare are now described: one Sonnet session per quest, $6.65 together, from $0.23 to $0.51 each. That is the
+price once the tools worked. With everything before it, it took 43 sessions and about $29.92: the first explorers, the sessions that
+learned how to solve a mechanic, and those that failed. One of these amounts, $1.00, is an estimate.
+
+These are API prices as Claude Code reports them, not what a monthly plan costs. The work of the session that built the tools and led the
+others was not measured and comes on top. The bot's own play costs no tokens.
+
 ## The playtester
 
 On the same game, Threadbare. All of this ran without a model, except the repair:

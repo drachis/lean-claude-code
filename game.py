@@ -87,8 +87,8 @@ class Game:
         for part, check in (("things", self.kind_ok), ("moments", self.moment_ok), ("actions", self.action_ok)):
             for f in sorted((project.root / NAME / part).glob("*.toml")):
                 try:
-                    if not re.fullmatch(r"[a-z][a-z0-9_]{0,40}", f.stem):
-                        raise ValueError("the file's name is the name of the thing, in a-z, 0-9 and _")
+                    if not re.fullmatch(r"[a-z][a-z0-9_]{0,59}", f.stem):
+                        raise ValueError("the file's name is the name of the thing, in a-z, 0-9 and _, at most 60 of them")
                     text = f.read_text("utf-8")
                     if re.search(r"^(<{7}|>{7}) ", text, re.M):
                         raise ValueError("a merge was not finished here")

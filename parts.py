@@ -39,15 +39,15 @@ import lean
 import play
 import trails
 
-CONTENT = {".json", ".ruleset", ".tscn", ".tres", ".cfg", ".ini", ".toml", ".godot"}
+CONTENT = {".json", ".ruleset", ".tscn", ".tres", ".cfg", ".ini", ".toml", ".godot", ".dialogue"}
 READ = lean.CODE | CONTENT
-VERSION = 1             # of the kept index: raise it when what is kept changes
+VERSION = 2             # of the kept index: raise it when what is kept changes
 BIG = 1_000_000         # characters; larger files are left out
 SHOWN = 6               # files in the answer to a task
 WORD = re.compile(r"[A-Za-z_]\w{2,}")
 REACHED = re.compile(r"(?<=[.\"'>:])[A-Za-z_]\w{2,}|\b[A-Za-z_]\w{2,}(?=\s*[(.])")     # x.name, "name", name( and name.
 KIN = {s: k for k, group in enumerate(((".js", ".jsx", ".ts", ".tsx"), (".c", ".cc", ".cpp", ".h", ".hpp"),
-                                       (".java", ".kt"), (".gd", ".tscn", ".tres", ".godot"))) for s in group}
+                                       (".java", ".kt"), (".gd", ".tscn", ".tres", ".godot", ".dialogue"))) for s in group}
 SCENES = (".tscn", ".godot")
 CONSTANT = re.compile(r"^(?:@export\S*\s+|export\s+|static\s+|pub\s+)*(?:(?:const|var|let)\s+([A-Za-z_]\w*)|([A-Za-z_]\w*)\s*(?::[^=]*)?=(?!=))")
 NAMED = re.compile(r"^\s*(?:#define|signal|class_name|type|typedef)\s+([A-Za-z_]\w*)")
@@ -74,6 +74,8 @@ class File:
                     name = row.strip()                      # older C: the name on a line of its own, then ( and what it takes
                 if name and name not in NOT_NAMES:
                     self.names.append((name, n))
+        elif path.endswith(".dialogue"):                    # what is said in a game made with Godot: ~ begins a part others can go to
+            self.names = [(m[1], n) for n, row in enumerate(self.lines, 1) if (m := re.match(r"~\s*(\w+)", row))]
         elif path.endswith(".json"):
             self.values = json_values(text)
         else:

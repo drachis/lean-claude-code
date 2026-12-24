@@ -284,3 +284,7 @@ def _(c):
 
 @then("both have the same parts and words")
 def _(c): assert c.done.stdout.strip() == "True", c.done
+
+
+@given('the farmer\'s talk "{path}" with a part "{part}"')
+def _(c, path, part): put(c, path, f"~ start\nFarmer: Good day!\n=> {part}\n~ {part}\nFarmer: The goblins steal my turnips at night.\n=> END\n")
