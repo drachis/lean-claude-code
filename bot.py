@@ -646,11 +646,19 @@ def learn_first(bot: Bot, root: Path, scenes: list[str], then: str) -> None:
     """Plays the scenes that teach what is needed, and goes on to the one that is asked for."""
     for i, scene in enumerate(scenes):
         own = root / ".game/routines" / f"finish_{Path(scene).stem}.py"
-        try:
-            r = routine(own) if own.is_file() else {}
-            (r.get("learn") or r.get("play") or Bot.finish)(bot)        # learn(bot), if it has one: only what teaches, not the whole level
-        except Gap as e:
-            raise Gap(f"in {scene}, played first for what a player learns there: {e}") from e
+        for again in (True, True, False):       # it is not what is being tested: bad luck there gets another try
+            try:
+                r = routine(own) if own.is_file() else {}
+                (r.get("learn") or r.get("play") or Bot.finish)(bot)        # learn(bot), if it has one: only what teaches, not the whole level
+                break
+            except Gap as e:
+                if not again:
+                    raise Gap(f"in {scene}, played first for what a player learns there: {e}") from e
+                bot.log.append(f"  once more from the start of {Path(scene).stem}: {str(e)[:150]}")
+                bot.hold(set())
+                bot.ask(["go", "res://" + scene, []])
+                bot.on(2)
+                bot.until(lambda b: b.scene == scene, f"the game to be in {scene}", 10)
         bot.hold(set())
         bot.log.append(f"  played {Path(scene).stem} first, for what a player learns there ({bot.seconds:.0f} s)")
         go = [*scenes, then.removeprefix("res://")][i + 1]
