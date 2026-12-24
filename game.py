@@ -66,6 +66,9 @@ CONSTANT = re.compile(r"""(?:(?:export|const|static|local|var|let|@export)\s+)*(
                       r"""((?:"[^"]*"|[^"\#;])+?)\s*(?:;|\#|--|//|$)""", re.X)
 
 
+TABLE = re.compile(r"\s*(?:local\s+)?([A-Za-z_]\w*)\s*=\s*[\w.]*\s*\(?\s*\[\[\s*$")
+
+
 class Mistake(Exception):
     """Told to the session as an error it can act on."""
 
@@ -144,7 +147,7 @@ class Game:
         for path, f in sorted(self.project.files.items()):
             if not fnmatchcase(path, k["files"]):
                 continue
-            inside = [(under.match(name), name, v, line) for name, v, line in f.values or constants(f)]
+            inside = [(under.match(name), name, v, line) for name, v, line in f.values or constants(f) + tables(f)]
             rows = [(name[m.end():], v, line) for m, name, v, line in inside if m]
             if k.get("each", "file") == "file":
                 name = Path(path).stem
@@ -161,7 +164,7 @@ class Game:
                     if entry and key:
                         entries.setdefault(m[0] + entry, []).append((key, v, line, path))
                 for place, values in entries.items():
-                    entry = place.rpartition(".")[2] if path.endswith(".json") else place       # in a list, a thing goes by its own name
+                    entry = place.rpartition(".")[2] if path.endswith(".json") or f.code else place       # in a list, a thing goes by its own name
                     own = next((v.strip('"') for key, v, _, _ in values if key in ("name", "id")), entry) if entry.isdigit() else entry
                     out[own if own not in out else f"{own} ({path}, {place})"] = values
         return out
@@ -220,12 +223,16 @@ class Game:
             if not fits:
                 out.append(f"tuned by {v}: NOT FOUND as a single value; name where it lives instead")
             for thing, values in fits.items():
-                out += [f"tuned by {kind} {thing}" + ("" if key == "value" else f" {key}") + f" = {val[:60]}" for key, val, _, _ in values[:12]]
+                own = [(key, val[:60]) for key, val, _, _ in values[:12] if not (key in ("name", "id") and val.strip('"') == thing)]
+                out.append(f"tuned by {kind} {thing}" + (f" = {own[0][1]}" if [k for k, _ in own] == ["value"] else " " + ", ".join(f"{k} = {v}" for k, v in own)))
         tests: dict[str, int] = {}              # test -> how many of its places it covers
         for place in m.get("where", []):
             path, _, part = place.partition(":")
             f = files.get(path)
             line = next((line for n, line in f.names if n == part), 0) if f and part else 0
+            if not f and not part and (self.project.root / path).is_file():        # such as design notes: there, but not kept in the index
+                out.append(f"see also {path}")
+                continue
             if not f or (part and not line):
                 out.append(f"lives in {place}: NOT THERE ANY MORE")
                 continue
@@ -283,8 +290,12 @@ class Game:
             if key not in have:
                 raise Mistake(f"{kind} {name} has no {key!r}; it has {', '.join(have)}; nothing was changed")
             old, line, path = have[key]
-            written = literal(old, new, f"{key} of {name}")
             rows = texts.setdefault(path, (self.project.root / path).read_bytes().decode("utf-8").split("\n"))
+            if cell := grid(rows).get(line) if self.project.files[path].code else None:
+                rows[line - 1], written = in_table(rows[line - 1], cell[1], key, new, f"{key} of {name}")
+                done.append(f"{key}: {old} -> {written}  ({path}:{line})")
+                continue
+            written = literal(old, new, f"{key} of {name}")
             row, last = rows[line - 1], key.rpartition(".")[2]
             at = row.find(old, row.find(last) + len(last) if last in row and not last.isdigit() else 0)
             if at < 0 or (path.endswith(".json") and row.count(old) > 1 and last not in row):
@@ -360,6 +371,46 @@ def constants(f) -> list[tuple[str, str, int]]:
     """What a code file sets at its top level, for games that keep their numbers in the code."""
     found = ((CONSTANT.match(row), n) for n, row in enumerate(f.lines, 1)) if f.code else ()
     return [(name.strip(), m[2], n) for m, n in found if m and m[2] not in ("[]", "{}", '""') and not re.search(r"[^=!<>]=[^=]|\w\(", m[2]) for name in m[1].split(",")]
+
+
+def grid(rows: list[str]) -> dict[int, tuple[str, list[str], str]]:
+    """Tables written as text in the code, as PICO-8 games do to save space: guns=parse_table[[, then the names of the columns, then a
+    row for each thing. line -> the table, its columns, the name of the thing in that row."""
+    out, table, columns, seen = {}, "", [], {}
+    for n, row in enumerate(rows, 1):
+        if not table:
+            m = TABLE.match(row)
+            table, columns, seen = (m[1], [], {}) if m else ("", [], {})
+        elif "]]" in row:
+            table = ""
+        elif not columns:
+            columns = row.strip().split(",")
+            if len(columns) < 2 or not all(re.fullmatch(r"[A-Za-z_]\w*", c) for c in columns):
+                table = ""
+        elif row.strip():
+            name = row.strip().split(",")[0].replace(".", "_")
+            seen[name] = seen.get(name, 0) + 1          # two stages may both be called climb
+            out[n] = (table, columns, name if seen[name] == 1 else f"{name} {seen[name]}")
+    return out
+
+
+def tables(f) -> list[tuple[str, str, int]]:
+    return [(f"{table}.{name}.{column}", cell, n) for n, (table, columns, name) in (grid(f.lines) if f.code else {}).items()
+            for column, cell in zip(columns, f.lines[n - 1].strip().split(",")) if cell]
+
+
+def in_table(row: str, columns: list[str], key: str, new, what: str) -> tuple[str, str]:
+    """The row with one cell changed, found by its column, as another column may hold the same value. Also how the new value is written."""
+    cells, at = row.split(","), columns.index(key)
+    old = cells[at].strip()
+    if re.fullmatch(r"-?\d+(\.\d+)?", old):
+        written = literal(old, new, what)
+    elif not isinstance(new, str) or re.search(r"[,\n\r]|\]\]", new):
+        raise Mistake(f"{what} is a text in a table, now {old}: it cannot hold a comma or a new line; nothing was changed")
+    else:
+        written = new
+    cells[at] = cells[at].replace(old, written)
+    return ",".join(cells), written
 
 
 def literal(old: str, new, what: str) -> str:

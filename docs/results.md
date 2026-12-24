@@ -56,6 +56,20 @@ how to talk to people. `play` has listed a game's keys since then. The two areas
 found has only been checked in the scenarios. Of five made-up player remarks, three led to a moment, and one of those three was not
 the best one.
 
+### A PICO-8 game, and what a missing place costs
+
+On a PICO-8 game of about ten Lua files, one change asked for in a player's words was made by five Sonnet sessions. It had a catch: a level
+generator in another language counts on the number being changed.
+
+| | cost | found the generator |
+|---|---|---|
+| without the game's MCP | $0.223, $0.112 | 1 of 2 |
+| with it, its moment not naming the generator | $0.105 | 0 of 1 |
+| with it, after the generator was added to the moment | $0.155, $0.169 | 2 of 2 |
+
+So no saving here either: the cheapest runs were those that missed something. What it bought is that a place found once is found again, and
+what it can cost is that a session trusts a moment that leaves a place out. After a task, add what the moment did not know, as `/lean:retro` does.
+
 ### What it took to describe a whole game
 
 All 18 quests of Threadbare are now described: one Sonnet session per quest, $6.65 together, from $0.23 to $0.51 each. That is the

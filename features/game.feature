@@ -52,6 +52,12 @@ Feature: The game as software with an MCP of its own
     When the session asks about "make it nicer when the door opens"
     Then it is not told "Solved already"
 
+  Scenario: A moment can point at design notes too
+    Given door_opens also lives in the notes "notes/door.md"
+    When the session asks about "the exit is hard to see"
+    Then it is told "see also notes/door.md"
+    And it is not told "NOT THERE ANY MORE"
+
   Scenario: A moment whose code has moved says so
     Given the function "open_door" is renamed to "slide_door"
     When the session asks for the "moment" called "door_opens"
@@ -91,6 +97,29 @@ Feature: The game as software with an MCP of its own
     Then it is told "BOATS: (180, 80)"
     When the session sets "value" of the "rule" called "BOATS" to 5
     Then it is refused with "not a single value: use change()"
+
+  Scenario: A game that keeps tables as text in its code, as PICO-8 games do
+    Given the game has "data.lua" with a table of its "gun" things
+    When the session asks for things of kind "gun"
+    Then it is told "minigun: "
+    And it is told "colour = 10"
+    When the session sets "damage" of the "gun" called "minigun" to 5
+    Then it is told "damage: 10 -> 5  (data.lua:5)"
+    And "data.lua" still says "minigun,10,xx.x,5"
+    When the session sets "pattern" of the "gun" called "minigun" to "x.x."
+    Then "data.lua" still says "minigun,10,x.x.,5"
+
+  Scenario: A new value cannot break a table
+    Given the game has "data.lua" with a table of its "gun" things
+    When the session sets "pattern" of the "gun" called "minigun" to "x,x"
+    Then it is refused with "cannot hold a comma"
+    And "data.lua" still says "minigun,10,xx.x,10"
+
+  Scenario: Two rows of a table with the same name are told apart
+    Given the game has "data.lua" with a table of its "gun" things
+    When the session sets "damage" of the "gun" called "rocket 2" to 9
+    Then "data.lua" still says "rocket,9,x...,20"
+    And "data.lua" still says "rocket,8,..x.,9"
 
   Scenario: Changing a value touches only that value
     When the session sets "health" of the "enemy" called "goblin" to 5

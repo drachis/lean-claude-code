@@ -512,3 +512,17 @@ def _(c, name, says):
     f = c.root / f".game/moves/{name}.py"
     f.parent.mkdir(parents=True, exist_ok=True)
     f.write_text(f'"""{says}"""\n\n\ndef when(bot): return False\n\n\ndef do(bot): pass\n', "utf-8")
+
+
+@given('the game has "{path}" with a table of its "{kind}" things')
+def _(c, path, kind):
+    (c.root / path).write_text("lives=3\n\nguns=parse_table[[\nname,colour,pattern,damage\nminigun,10,xx.x,10\nrocket,9,x...,20\nrocket,8,..x.,30\n]]\n", "utf-8")
+    f = c.root / f".game/things/{kind}.toml"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(f'says = "A {kind}"\nfiles = "{path}"\neach = "entry"\nunder = "guns"\n', "utf-8")
+
+
+@given('door_opens also lives in the notes "{path}"')
+def _(c, path):
+    put(c, path, "# The door\nKeep: it opens slowly.\n")
+    lay(c, TOML.replace('where = [', f'where = ["{path}", ', 1))

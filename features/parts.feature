@@ -5,6 +5,11 @@ Feature: The project's own parts, over MCP
   Background:
     Given a small game with two systems, a level file and a scene
 
+  Scenario: A folder that git does not know
+    Given the project is not under git
+    When the session asks about "a goblin"
+    Then it is told "is it a git project?"
+
   Scenario: Starting from nothing
     When the session asks about ""
     Then it is told "core/"

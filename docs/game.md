@@ -37,6 +37,12 @@ says = "How long something takes, in seconds"
 files = "data/timing.json"
 each = "value"                                        # or "entry", or "file" for one thing in each file
 
+# .game/things/gun.toml                                 a table kept as text in the code, as PICO-8 games do: guns=parse_table[[ ...
+says = "A gun: its colour, pattern and damage"        # the first row names the columns
+files = "data.lua"
+each = "entry"
+under = "guns"
+
 # .game/things/level.toml
 says = "A level of the game"
 files = "levels/*.json"

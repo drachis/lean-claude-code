@@ -132,9 +132,11 @@ def section_values(lines: list[str]) -> list[tuple[str, str, int]]:
 def stamps(root: Path) -> dict[str, tuple[int, int]]:
     """Every file to read -> when it changed and its size. Only files git knows or would add, so nothing it ignores is shown."""
     listed = subprocess.run(["git", "-c", "core.quotepath=off", "ls-files", "-co", "--exclude-standard"], cwd=root,
-                            capture_output=True, text=True, encoding="utf-8").stdout.splitlines()
+                            capture_output=True, text=True, encoding="utf-8")
+    if listed.returncode:
+        raise OSError(f"git cannot list the files of {root.name}, and only files that git knows or would add are read: is it a git project? ({listed.stderr.strip()[:200]})")
     now = {}
-    for path in listed:
+    for path in listed.stdout.splitlines():
         if os.path.splitext(path)[1] in READ and not trails.own(path):
             try:
                 s = os.stat(root / path)
