@@ -39,6 +39,26 @@ once for each mechanic: `/lean:learn "the sequence puzzles"` has a session read 
 uses it wherever it fits. A move plays with the controls, as a player does, but asks the game for the solution. So it shows that a
 puzzle can be solved, not that a player will understand it.
 
+**From one end of a level to the other.** `--finish SCENE` plays a level with whichever moves fit, until the game itself goes on to the
+next one. Nothing else counts as finished. If a level needs something that an earlier one teaches, say so in `.game/order.py`:
+`before(scene)` returns the scenes to play first.
+
+**When it is stuck, look, then measure, then ask.** Most of what stops the bot is something in the level it does not understand.
+
+1. *Look.* The report says what the engine has at the spot where it got stuck or was taken away: a wall that cannot be seen, a trigger,
+   a hazard.
+2. *Measure.* `--when-changes player.gd:health` says, each time that value changes, which lines of the move were at work, where the
+   player was and what was near. That is quicker than guessing at what goes wrong over time.
+3. *Have a person show it.* `/lean:show SCENE` opens the level for you to play once, with a save of its own. What came of it becomes a
+   short list in `.game/shown/`: each change in the game, where you stood, what you had pressed just before, and where you waited. The
+   session writes the technique down in words, and moves can start from the places with `bot.shown("health")`. Without a session:
+
+```
+uv run --no-project --python 3.12 show.py PROJECT SCENE.tscn
+```
+
+What the bot has learned is there for sessions too: when one asks about "the ink fight", the game's MCP names the move that wins it.
+
 **Finding things by itself.** `--roam SCENE` plays a scene as a curious player would: it goes to the nearest person or thing it has not
 been to, uses the game's own control for that, hears each talk once and moves on, and attacks only enemies. `--write` turns each find
 into a routine, plays it again, and keeps it only if the same thing happens. `--everything` tries every control on everything instead.

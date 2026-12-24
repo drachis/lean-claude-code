@@ -505,3 +505,10 @@ def _(c): (c.root / "core/hud.gd").unlink()
 
 @given('it also has "{name}", which says "{says}" and lives in "{place}"')
 def _(c, name, says, place): (c.others[-1] / f".game/moments/{name}.toml").write_text(told(says, place), "utf-8")
+
+
+@given('the playtester knows the move "{name}": "{says}"')
+def _(c, name, says):
+    f = c.root / f".game/moves/{name}.py"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(f'"""{says}"""\n\n\ndef when(bot): return False\n\n\ndef do(bot): pass\n', "utf-8")

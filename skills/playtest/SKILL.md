@@ -23,6 +23,8 @@ top folder:
 When it stalls or dies in one spot, look at that spot in the level before you change any code: the report tells what the engine has there
 (taken from ..., there was ...; stuck at ..., there is ...), bot.around((x, y)) asks it, bot.shot("name.png") takes a picture, and the
 scene file has the rest. What you did not understand is usually there: a hazard, a trigger, a wall that cannot be seen.
+--when-changes player.gd:health says what the bot was doing each time that value changed. If it needs to know how a level is meant to
+be played, the person can show it once with /lean:show SCENE.
 
 What a routine can call, all positions in the game's own units:
    bot.walk_to(name or (x, y), near=80, seconds=30, unless=None)   finds its way; unless=lambda b: ... stands still while that is true

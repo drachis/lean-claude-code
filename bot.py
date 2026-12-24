@@ -7,6 +7,7 @@ for what neither can do. What it then finds out is written down as a routine, so
                         find as a routine, for no tokens
         --everything    with --roam: tries every control on everything instead, as a tester would. Odd to watch, finds odd things
         --finish SCENE  no routine: plays a scene with the moves in .game/moves/ until the game goes on to the next one
+        --when-changes player.gd:health     says what the bot was doing each time this value changed
         --watch         at the speed of the game, to see what it does
 
 A routine is a file of the game's repo, .game/routines/talk_to_farmer.py:
@@ -70,6 +71,7 @@ class Bot:
         self.moves: dict[str, dict] = {}    # what it knows of this game, from .game/moves/
         self.found: list[dict] = []         # what roaming found, for a routine
         self.gaps_picture: Path | None = None
+        self.trap: dict | None = None       # a value to watch, for caught()
         self.wait(0.1)
 
     # ---- the link to the game
@@ -86,7 +88,42 @@ class Bot:
             raise Gap("the game stopped, or did not answer")
         if self.watched and (rest := sum(o[1] for o in orders if o[0] == "frames") / FPS - (time.time() - begun)) > 0:
             time.sleep(rest)
-        return json.loads(row)
+        answer = json.loads(row)
+        if self.trap and any(o[0] == "frames" for o in orders):
+            trap, self.trap = self.trap, None           # or its own questions would be caught too
+            try:
+                self.caught(trap)
+            finally:
+                self.trap = trap
+        return answer
+
+    def caught(self, trap: dict) -> None:
+        """Whenever a value of the game changes, notes what the bot was doing right then: the lines of the move that were at work, and what moved near."""
+        me = next((t["path"] for t in self.now.get("things", ()) if "player" in t["groups"] or t["name"].lower() == "player"), None)
+        if not trap["of"] and self.frames >= trap["look"]:
+            trap["of"], trap["look"] = self.nodes(trap["script"]), self.frames + FPS
+        if not trap["of"]:
+            return
+        at, *now = self.ask(["at", me or ""], *(["value", p, trap["what"]] for p in trap["of"]))
+        by = " < ".join(f"{f.name} line {f.lineno}" for f in reversed(traceback.extract_stack()) if ".game" in f.filename) or "the bot itself"
+        doing = f"at {place(at[0]) if at[0] else 'nowhere'}, holding {', '.join(sorted(self.held)) or 'nothing'}, in {by}"
+        if not trap["way"] or not trap["way"][-1].endswith(" s " + doing):         # only when it does something else
+            trap["way"] = [*trap["way"][-5:], f"from {self.seconds:.1f} s {doing}"]
+        for p, new in zip(trap["of"], now):
+            old = trap["were"].get(p, new)
+            trap["were"][p] = new
+            if old is not None and new != old:
+                near = f"; there is {self.around(at[0], 120)}" if at[0] else ""
+                self.log.append(f"  {p.rpartition('/')[2]}.{trap['what']} {old} -> {new}{near}" + "".join(f"\n      {w}" for w in trap["way"]))
+        if None in now:                                 # gone, or another scene
+            trap["of"], trap["were"] = [], {}
+
+    def shown(self, what: str = "") -> list[dict]:
+        """What a person did in this scene (show.py), or only the changes of one thing or value: [{"of", "what", "was", "now", "at", "stood",
+        "pressed": [[control, seconds before, where]]}]. Nothing if nobody has shown it."""
+        f = self.root / ".game/shown" / f"{Path(self.scene).stem}.json"
+        changes = json.loads(f.read_text("utf-8")).get("changes", []) if f.is_file() else []
+        return [c for c in changes if not what or what in (c["what"], c.get("script", "").rpartition("/")[2]) or what in c["of"]]
 
     def on(self, frames: int) -> dict:
         """Lets the game go on, and returns what there is then."""
@@ -579,7 +616,7 @@ def owner(box: list[int], drawn: list[dict]) -> dict | None:
 
 # ---- a run
 
-def run(root: Path, name: str, do, scene: str = "", seconds: int = 120, save: str = "", watched: bool = False, hold: dict | None = None, blind: bool = False) -> dict:
+def run(root: Path, name: str, do, scene: str = "", seconds: int = 120, save: str = "", watched: bool = False, hold: dict | None = None, blind: bool = False, trap: str = "") -> dict:
     """Starts the game, gives do(bot) the controls and tells how it went. hold: {node: {property: value}}, set before the node is ready.
     blind: without a window or pictures, which spares the graphics card when many run at once."""
     folder = Path(tempfile.mkdtemp(prefix="playtest-"))
@@ -602,6 +639,9 @@ def run(root: Path, name: str, do, scene: str = "", seconds: int = 120, save: st
                     bot = Bot(link, folder, name, seen(root), watched, game_axes(root))
                     try:
                         bot.root = root
+                        if trap:
+                            script, _, what = trap.rpartition(":")
+                            bot.trap = {"script": script, "what": what, "of": [], "look": 0, "were": {}, "way": []}
                         bot.moves = {f.stem: routine(f, "do") for f in sorted((root / ".game/moves").glob("*.py"))}
                         learn_first(bot, root, first, scene)
                         do(bot)
@@ -884,10 +924,13 @@ def main() -> int:
     ap.add_argument("--everything", action="store_true", help="with --roam: every control on everything, as a tester")
     ap.add_argument("--watch", action="store_true", help="play at the speed of the game, to watch it")
     ap.add_argument("--at", action="append", default=[], metavar="AXIS=VALUE", help="start at a spot on one of the game's axes, such as \"time of day=22\"")
+    ap.add_argument("--when-changes", default="", metavar="SCRIPT.gd:VALUE", help="say what the bot was doing each time this value of the game changed, such as player.gd:health")
     ap.add_argument("--jobs", type=int, default=3)
     a = ap.parse_args()
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     root = Path(a.project).resolve()
+    if a.when_changes and not re.fullmatch(r"[\w./-]+\.gd:\w+", a.when_changes):
+        ap.error("--when-changes needs a script and a value of it, such as player.gd:health")
     if a.roam is not None:
         print(told(r := run(root, "roam", lambda b: roam(b, a.everything), a.roam, watched=a.watch)))
         for name, text in map(written, r.get("found", []) if a.write else []):
@@ -903,7 +946,7 @@ def main() -> int:
         return 0
     if a.finish:
         with ThreadPoolExecutor(max(1, a.jobs)) as pool:
-            results = list(pool.map(lambda s: run(root, "finish-" + re.sub(r"\W+", "_", s.removesuffix(".tscn"))[-30:], Bot.finish, s, seconds=1500, watched=a.watch), a.finish))
+            results = list(pool.map(lambda s: run(root, "finish-" + re.sub(r"\W+", "_", s.removesuffix(".tscn"))[-30:], Bot.finish, s, seconds=1500, watched=a.watch, trap=a.when_changes), a.finish))
         print("\n".join(map(told, results)))
         return any(r["gap"] for r in results)
     files = {f.stem: f for f in sorted((root / ".game/routines").glob("*.py"))}
@@ -919,7 +962,7 @@ def main() -> int:
         except Exception as e:
             return {"name": name, "gap": f"the routine cannot be read: {type(e).__name__}: {e}", "changes": [], "played": 0, "took": 0, "log": [], "engine": []}
         try:
-            return run(root, name, r["play"], r.get("scene", ""), watched=a.watch, hold={**r.get("hold", {}), **put})
+            return run(root, name, r["play"], r.get("scene", ""), watched=a.watch, hold={**r.get("hold", {}), **put}, trap=a.when_changes)
         except play.CannotPlay as e:
             return {"name": name, "gap": str(e), "changes": [], "played": 0, "took": 0, "log": [], "engine": []}
     with ThreadPoolExecutor(max(1, a.jobs)) as pool:

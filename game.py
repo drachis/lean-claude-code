@@ -41,6 +41,7 @@ The explore skill has a session play the game and write the moments from what it
 from __future__ import annotations
 
 import difflib
+import ast
 import json
 import os
 import re
@@ -255,6 +256,22 @@ class Game:
             if kind not in told and self.hears(mine, kind, d):
                 out.append(f"{kind}: {d.get('says', '')} ({', '.join(list(self.all(kind))[:12])}): see things(kind=\"{kind}\")")
         return "\n".join(out)
+
+    def solved(self, ask: str) -> str:
+        """What the playtester already knows how to do (.game/moves/) that a request is about, and where a person has shown it, so that nobody works it out again."""
+        mine, out = meant(ask), []
+        for f in sorted((self.project.root / NAME / "moves").glob("*.py")):
+            try:
+                doc = ast.get_docstring(ast.parse(f.read_text("utf-8"))) or ""
+            except (SyntaxError, UnicodeDecodeError):
+                continue
+            first = doc.partition("\n")[0]
+            if len(mine & meant(f"{f.stem} {first}")) >= min(2, len(mine)):
+                out.append(f"Solved already, in {NAME}/moves/{f.name}: {first[:200]}. Its first lines say how it works; bot.do(\"{f.stem}\") plays it.")
+        for f in sorted((self.project.root / NAME / "shown").glob("*.json")):
+            if len(mine & meant(f.stem)) >= min(2, len(mine)):
+                out.append(f"A person has shown how {f.stem} is played: {NAME}/shown/{f.name}")
+        return "\n".join(out[:4])
 
     def set(self, kind: str, name: str, values: dict) -> tuple[str, list[str]]:
         """Changes values where they stand, leaving the rest of the file as it is. All of them or none."""

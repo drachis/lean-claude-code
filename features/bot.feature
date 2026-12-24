@@ -175,6 +175,21 @@ Feature: A playtester that costs no tokens
     When the bot plays
     Then the bot ends well
 
+  Scenario: When a value of the game changes, it says what the bot was doing
+    Given the move "beat_guard" that hits a guard three times
+    And the routine "win" that uses the move "beat_guard"
+    When the bot plays, watching "guard.gd:hits"
+    Then it says "Guard1.hits 0 -> 1"
+    And it says "Guard1.hits 2 -> 3"
+    And it says "in do line"
+
+  Scenario: A move can use what a person has shown
+    Given a person has shown the field
+    And the move "beat_guard" that goes where they stood for "hits"
+    And the routine "win" that uses the move "beat_guard"
+    When the bot plays
+    Then the bot ends well
+
   Scenario: It aims at any angle with a controller's stick, and leaves the mouse to the user
     Given the routine "aim" that aims to 3 right and 4 down and notes the stick
     When the bot plays

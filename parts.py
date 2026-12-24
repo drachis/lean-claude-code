@@ -556,10 +556,11 @@ def call(project: Project, name: str, args: dict) -> dict:
             text = project.about(ask)
             if game.exists(project.root):
                 g = game.Game(project)
-                heard = g.heard(ask)
+                heard, solved = g.heard(ask), g.solved(ask)
                 # a moment says where it lives, so the code that merely shares its words would only be noise
                 text = f"{heard}\nFor other code, ask about a file, function or constant by name." if heard.partition(":")[0] in g.moments \
                     else "\n".join(filter(None, [heard, text]))
+                text = "\n".join(filter(None, [text, solved]))
         elif name == "look":
             text = project.look(args.get("places") or [], args.get("find") or "")
         elif name == "change":

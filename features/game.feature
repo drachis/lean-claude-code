@@ -45,6 +45,13 @@ Feature: The game as software with an MCP of its own
     When the session asks about "watch"
     Then it is not told "door_opens"
 
+  Scenario: What the playtester can already do is named, so that nobody works it out again
+    Given the playtester knows the move "win_ink_fight": "Wins a fight by bouncing ink into the pot"
+    When the session asks about "bounce the ink into its pot"
+    Then it is told "Solved already, in .game/moves/win_ink_fight.py"
+    When the session asks about "make it nicer when the door opens"
+    Then it is not told "Solved already"
+
   Scenario: A moment whose code has moved says so
     Given the function "open_door" is renamed to "slide_door"
     When the session asks for the "moment" called "door_opens"

@@ -89,6 +89,8 @@ branch off from the point one of them reached. Then, in the main copy:
 - **Merging:** two people adding moments, or places to different moments, do not conflict. Words added on both sides are both kept
   (`merge=union`, which git does itself; we have not checked what GitHub's merge button does with it). Two people rewriting the same
   moment get an ordinary conflict, and until it is settled only that moment is left out.
+- **What is solved stays solved.** `about` also names the playtester's moves that fit the question, and the levels a person has shown
+  ([how](playtest.md)), so that the next session starts from them.
 - **On your build server:** `uv run game.py PROJECT --check` fails when a moment points at code that has moved or gone.
 
 Without the plugin, `lean.py run --parts` starts a single session with the same tools.

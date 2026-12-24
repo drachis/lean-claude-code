@@ -42,6 +42,7 @@ claude plugin install lean@lean-claude-code --scope project
 - `/lean:playtest` runs the game's [playtest routines](docs/playtest.md), for no tokens, and has the session repair those that lost
   their way.
 - `/lean:learn` teaches the playtester one mechanic of your game, such as a kind of puzzle or a fight.
+- `/lean:show` lets you play a level once, recorded, when the playtester is stuck on something only a player knows.
 - `/lean:retro` proposes corrections from what finished tasks were asked and where they ended up. You approve them.
 
 Your game's repo holds only the description. The tooling stays in the plugin, and the files are small so that several people can
@@ -64,7 +65,7 @@ which tests cover which file, and remembers where earlier work went. [What each 
 | | result | how sure |
 |---|---|---|
 | Cheaper sessions | **61% less** per task from the files alone, **77%** with everything on; every run passed | 8 small tasks in one project, one run each, Sonnet |
-| The playtester | Runs for no tokens. A Sonnet session repaired a routine that a guard had stopped, for $0.36, and it has passed since | one game, one repair |
+| The playtester | Plays 65 of one game's 69 levels to their end for no tokens, and found a bug that blocks three of the others. Teaching it took far longer than playing | one game; the moves are written for it |
 | Trails | The right file among five guesses for 64% to 74% of past commits. **No gain seen in live sessions** | 543 commits in two projects; 6 bugs live |
 | The game's own MCP | An agent can play a game, or a part of one, and draft its moments for $0.18 to $0.53. **No saving shown yet** | three games; a draft still needs a person |
 

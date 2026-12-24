@@ -248,3 +248,30 @@ def _(c, name): bot(c, name)
 
 @given("a game that stops right at the start")
 def _(c): plan(c, dies=True)
+
+
+@when('the bot plays, watching "{what}"')
+def _(c, what): bot(c, "--when-changes", what)
+
+
+@given("a person has shown the field")
+def _(c):
+    f = c.root / ".game/shown/field.json"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(json.dumps({"changes": [{"of": "Guard1", "script": "people/guard.gd", "what": "hits", "was": 0, "now": 1, "at": [0, 400],
+                                          "stood": [0, 320], "pressed": [["attack", 0.1, [0, 320]]]}], "waits": []}), "utf-8")
+
+
+@given('the move "{name}" that goes where they stood for "{what}"')
+def _(c, name, what):
+    f = c.root / f".game/moves/{name}.py"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(f"""def when(bot): return True
+
+
+def do(bot):
+    seen = bot.shown("{what}")[0]
+    bot.walk_to(tuple(seen["stood"]), near=20)
+    bot.press(seen["pressed"][0][0])
+    bot.expect(bot.value("/root/Field/Guard1", "hits") == 1, "the guard to be hit")
+""", "utf-8")

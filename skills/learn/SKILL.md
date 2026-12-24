@@ -23,6 +23,8 @@ A move is one Python file, .game/moves/short_name.py, that works in every scene 
    bot.use(path) goes up to it, faces it and uses it   bot.finish() plays the scene to its end with all moves that fit
    bot.until(lambda b: not when(b), "the puzzle to be solved", 5)
 
+0. Ask the game's tools about the mechanic first: about(ask=...) names the moves that solve it already, and what a person has shown.
+   Extend a move that is there rather than writing a second one.
 1. Read the code of the mechanic, and only that: what starts it, what the player does, what wins, what loses. Ask the game for the
    solution (which object is next, where the shot is) instead of guessing from pictures, and never write a scene's own names or places
    into the move.
@@ -43,6 +45,9 @@ A move is one Python file, .game/moves/short_name.py, that works in every scene 
 When it stalls or dies in one spot, look at that spot in the level before you change any code: the report tells what the engine has there
 (taken from ..., there was ...; stuck at ..., there is ...), bot.around((x, y)) asks it, bot.shot("name.png") takes a picture, and the
 scene file has the rest. What you did not understand is usually there: a hazard, a trigger, a wall that cannot be seen.
+Do not guess at what goes wrong over time; measure it. --when-changes player.gd:health says at each change of that value which lines of
+the move were at work, where the player was and what was near. If you are still stuck after that, say so and tell the person to type
+/lean:show SCENE: they play it once, and bot.shown("value or script") gives where they stood and what they pressed.
 
 What the bot can do, all positions in the game's own units; keys are named as the game's controls:
    bot.nodes("script_file.gd" or class) -> paths      bot.value(path or name, "property") -> now; nodes come as paths, positions as [x, y]

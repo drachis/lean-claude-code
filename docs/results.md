@@ -78,6 +78,18 @@ On the same game, Threadbare. All of this ran without a model, except the repair
 - An earlier version took light and weather off every picture and judged that. It would have missed the clouds, so now it judges what
   the player sees.
 
+**Playing whole levels.** Of Threadbare's 69 levels the bot plays 65 from their start to the next scene, with the controls only, and
+it goes through all 41 cinematics. Seven moves cover them: sneaking, fighting with ink, fleeing, grappling, sequence puzzles, using
+what is there, and leaving. Three of the other four levels cannot be finished by anyone who starts them, because of a bug in the game
+that the bot found. The last is a boss fight in which it has filled every jar, but not yet played on to the end in the same run.
+
+What it took is worth knowing. The easy levels came for free once a move was written; the last few took most of the hours. Two of them
+were settled by a person who played each level once, recorded. That showed what the code does not say: that ink can be hit from much
+further away than the bot tried, that some shots need a second hit, and that an enemy can be made to throw where you want it. Guessing
+at why the bot was hurt cost several long runs; measuring what it was doing at that moment took one short one. Some levels are still slow:
+one with 20 guards takes more than
+15 minutes of planning. After the last changes to the sneaking and the ink moves, not every level was played again.
+
 One game and one repair. How often routines break as a game grows, and what that costs, is not known.
 
 Trails have [numbers of their own](trails.md).
