@@ -83,6 +83,30 @@ without were given the author's wish:
 About the same cost, $0.80 for the six sessions on each side, before the price of describing the games. In a game of 7 to 22 short files a
 session finds its way by itself. The changes were read, not played.
 
+### Next to a code graph
+
+[CodeGraph](https://github.com/colbymchenry/codegraph) (1.6.7) keeps a graph of which function calls which, and hands a session the code in one
+call. We asked Sonnet the same questions with neither, with this MCP, with CodeGraph and with both. Sessions could only read. The bugs are
+real ones with known fixes, told as a user would, on the code as it was before the fix; right means that the first file named was the one
+the fix changed. One session each, but two for the PICO-8 game.
+
+| | neither | the game's MCP | CodeGraph | both |
+|---|---|---|---|---|
+| Godot, 14,500 files: 6 bugs, right | 5 | 5 | 6 | 5 |
+| Godot: those and 2 questions on how something flows, each | $0.084 | $0.096 | $0.161 | $0.156 |
+| Freeciv, 6,800 files: 5 bugs, right | 4 | 4 | 4 | 4 |
+| Freeciv, each | $0.130 | $0.100 | $0.188 | $0.173 |
+| the PICO-8 game with a `.game/`, 2 questions, each | $0.075 | $0.065 | $0.107 | $0.091 |
+
+- **They work side by side** and did not get in each other's way. On the PICO-8 game both together gave the fullest lists.
+- **CodeGraph took fewer steps, and cost more here.** Its answers are long. Its own benchmark finds it 44% cheaper, with questions about
+  architecture and a dearer model; ours were mostly bugs, and Sonnet may know both big projects from its training.
+- **In a player's words it can miss.** Asked about "the giants' twister" it left out the file the twister is in, as the code calls it
+  `spit`. Given that name it found every caller. Neither the graph nor a search by name knows of a place that only repeats a number.
+- **It does not read GDScript:** in a Godot game of 7,000 files it saw 58, none of them the game's scripts.
+- Godot and Freeciv have no `.game/`, so there this MCP could only search the code, and sessions hardly used it.
+- Its index took 22 seconds and 120 MB for Freeciv, 6.5 minutes and 960 MB for Godot, and as long again after going back a month.
+
 ### What it took to describe a whole game
 
 All 18 quests of Threadbare are now described: one Sonnet session per quest, $6.65 together, from $0.23 to $0.51 each. That is the
