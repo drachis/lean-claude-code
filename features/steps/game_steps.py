@@ -526,3 +526,11 @@ def _(c, path, kind):
 def _(c, path):
     put(c, path, "# The door\nKeep: it opens slowly.\n")
     lay(c, TOML.replace('where = [', f'where = ["{path}", ', 1))
+
+
+@given('the game has "{path}" with the "{kind}" things in one table')
+def _(c, path, kind):
+    (c.root / path).write_text("p={\n -- money\n tax=2,   -- 2 points at the start\n slope={1,2},\n}\nfunction f()\n q=1\nend\n", "utf-8")
+    f = c.root / f".game/things/{kind}.toml"
+    f.parent.mkdir(parents=True, exist_ok=True)
+    f.write_text(f'says = "A {kind}"\nfiles = "{path}"\neach = "value"\n', "utf-8")

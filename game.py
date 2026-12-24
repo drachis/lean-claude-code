@@ -368,9 +368,19 @@ class Game:
 
 
 def constants(f) -> list[tuple[str, str, int]]:
-    """What a code file sets at its top level, for games that keep their numbers in the code."""
-    found = ((CONSTANT.match(row), n) for n, row in enumerate(f.lines, 1)) if f.code else ()
-    return [(name.strip(), m[2], n) for m, n in found if m and m[2] not in ("[]", "{}", '""') and not re.search(r"[^=!<>]=[^=]|\w\(", m[2]) for name in m[1].split(",")]
+    """What a code file sets at its top level, for games that keep their numbers in the code. In Lua also what one table holds, a value on
+    a line, as p={ and then grid=32, does: p.grid."""
+    if not f.code:
+        return []
+    found, inside, table = ((CONSTANT.match(row), n) for n, row in enumerate(f.lines, 1)), [], ""
+    for n, row in enumerate(f.lines, 1) if f.path.endswith(".lua") else ():
+        if m := re.match(r"(?:local\s+)?([A-Za-z_]\w*)\s*=\s*\{\s*(?:--.*)?$", row):
+            table = m[1]
+        elif row.startswith("}"):
+            table = ""
+        elif table and (m := re.match(r"""\s+([A-Za-z_]\w*)\s*=\s*("[^"]*"|-?[\w.]+)\s*,?\s*(?:--.*)?$""", row)):
+            inside.append((f"{table}.{m[1]}", m[2], n))
+    return inside + [(name.strip(), m[2], n) for m, n in found if m and m[2] not in ("[]", "{}", '""', "{") and not re.search(r"[^=!<>]=[^=]|\w\(", m[2]) for name in m[1].split(",")]
 
 
 def grid(rows: list[str]) -> dict[int, tuple[str, list[str], str]]:

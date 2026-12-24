@@ -121,6 +121,15 @@ Feature: The game as software with an MCP of its own
     Then "data.lua" still says "rocket,9,x...,20"
     And "data.lua" still says "rocket,8,..x.,9"
 
+  Scenario: A game that keeps its numbers in one Lua table
+    Given the game has "params.lua" with the "knob" things in one table
+    When the session asks for things of kind "knob"
+    Then it is told "p.tax: 2"
+    And it is not told "{"
+    When the session sets "value" of the "knob" called "p.tax" to 3
+    Then it is told "value: 2 -> 3  (params.lua:3)"
+    And "params.lua" still says " tax=3,   -- 2 points at the start"
+
   Scenario: Changing a value touches only that value
     When the session sets "health" of the "enemy" called "goblin" to 5
     Then "data/enemies.json" differs only by "3" becoming "5"
