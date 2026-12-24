@@ -154,12 +154,26 @@ Feature: A playtester that costs no tokens
     And it says "field.tscn is not finished"
     And the bot ends badly
 
+  Scenario: A quiet cinematic at the end is waited out, though a move went wrong before
+    Given the way north ends in a cinematic of 20 seconds without the player
+    And the move "go_north" that walks out
+    When the bot plays the field to its end
+    Then it says "is gone"
+    And it says "finished: the game went on to next.tscn"
+    And the bot ends well
+
   Scenario: Where the bot is stuck, it tells what the engine has there
     Given a wall with no way around it
     And the routine "greet" that walks to the farmer, talks and expects "carrots"
     When the bot plays
     Then it says "stuck at"
     And it says "there is Field/Wall (StaticBody2D, field.tscn)"
+
+  Scenario: Where nothing is in the way, the game itself holds the player, and the bot waits
+    Given the game holds the player still for 8 seconds on the way
+    And the routine "greet" that walks to the farmer, talks and expects "carrots"
+    When the bot plays
+    Then the bot ends well
 
   Scenario: It aims at any angle with a controller's stick, and leaves the mouse to the user
     Given the routine "aim" that aims to 3 right and 4 down and notes the stick

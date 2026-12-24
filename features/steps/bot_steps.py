@@ -46,6 +46,10 @@ def _(c):
 def _(c): plan(c, wall=True)
 
 
+@given("the game holds the player still for 8 seconds on the way")
+def _(c): plan(c, holds=True)
+
+
 @given("the farmer has left")
 def _(c): plan(c, farmer="gone")
 
@@ -170,6 +174,10 @@ def _(c, name, move): write(c, name, f'def play(bot):\n    bot.do("{move}")\n')
 
 @given("the field leads on in the north")
 def _(c): plan(c, exit=True)
+
+
+@given("the way north ends in a cinematic of 20 seconds without the player")
+def _(c): plan(c, cinematic=True)
 
 
 @given('the move "{name}" that walks out')

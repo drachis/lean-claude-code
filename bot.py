@@ -107,6 +107,11 @@ class Bot:
         found = self.ask(["around", *at, reach])[0] or []
         return ", ".join(dict.fromkeys(f"{'/'.join(x['path'].split('/')[-2:])} ({x['class']}{', ' + x['made_by'][0] if x['made_by'] else ''})" for x in found[:10])) or "nothing"
 
+    def blocked_at(self, at: list[float], reach: float = 48) -> bool:
+        """Whether something other than the player itself is here that could stop it."""
+        me = self.me["path"]
+        return any(not t["path"].startswith(me) for t in self.ask(["around", *at, reach])[0] or ())
+
     def tick(self, frames: int = 1, *what: tuple[str, str]) -> list:
         """Lets the game go on for a few frames (of 60 in a second) and gives values of it: ("path", "property"), ... Far quicker than wait(),
         for what has to be timed; but me, things and texts stay as they were."""
@@ -233,7 +238,7 @@ class Bot:
         the player stands still, such as while a guard looks this way. In it, use value(), as the rest is read only now and then.
         held: controls held on the way, such as the one that makes the player run."""
         extra, there, read = {self.way(n) for n in held}, None, self.seconds + 0.5
-        end, stuck, last, route, at_step, wide, talks, before = self.seconds + seconds, 0, None, [], 0, False, 0, self.texts
+        end, stuck, last, route, at_step, wide, talks, waits, before = self.seconds + seconds, 0, None, [], 0, False, 0, 0, self.texts
         ways = {n: self.way(n) for n in ("left", "right", "up", "down")}
         goal, here, me = self.thing(target)["at"] if isinstance(target, str) else target, self.me["at"], self.me["path"]
         paths = [me, self.thing(target)["path"]] if isinstance(target, str) else [me]
@@ -277,6 +282,12 @@ class Bot:
                         continue
                 if stuck > 20 and not wide and math.dist(here, goal) > 60 * CELL:       # a dead end: look for a way around it, far and wide
                     route, wide, stuck = self.route(here, goal, near, 340), True, 0
+                if stuck > 40 and waits < 8 and not self.blocked_at(last):       # nothing is in the way: the game itself holds the player, for a scene of its own
+                    self.hold(set())
+                    stuck, waits, end = 0, waits + 1, end + 3
+                    if not self.dismiss():
+                        self.on(3 * FPS)
+                    continue
                 if stuck > 40:
                     raise Gap(f"walking to {target}: stuck at {place(last)}, {round(math.dist(last, goal))} away from it; there is {self.around(last)}")
         finally:
@@ -344,7 +355,7 @@ class Bot:
                 break
             fits = [n for n, m in self.moves.items() if failed.get(n, 0) < 3 and self.on_the_scene() and m.get("when", lambda b: False)(self)]
             if not fits:
-                if quiet > patience or failed and quiet > 5:
+                if quiet > patience or failed and quiet > 5 and self.on_the_scene():        # no player there: a cinematic, which has its pauses
                     raise Gap(f"{start} is not finished: nothing left to try after {self.seconds:.0f} s. The last trouble: {last}. The screen says: {self.reads()}")
                 quiet = 0.0 if said else quiet + 1
                 self.wait(1)

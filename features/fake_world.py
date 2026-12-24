@@ -23,7 +23,7 @@ if "coat" in hold.get("Guard1", {}):
     plan["guard_blue"] = hold["Guard1"]["coat"]
 hour = hold.get("Sky", {}).get("hour", plan.get("hour", 10))
 night, clouds = not 6 <= hour < 20, plan.get("clouds", True)
-held, talk, frame, pressed, hits = set(), 0, 0, [], 0
+held, talk, frame, pressed, hits, ending = set(), 0, 0, [], 0, None       # ending: the frame a cinematic without the player began
 
 
 def blocked(x, y):
@@ -38,7 +38,7 @@ def thing(path):
 
 
 def state():
-    here = "res://next.tscn" if plan.get("exit") and at[PLAYER][1] < -300 else scene[0] if scene else "res://field.tscn"
+    here = "res://next.tscn" if plan.get("exit") and PLAYER in at and at[PLAYER][1] < -300 or ending is not None and frame > ending + 20 * 60 else scene[0] if scene else "res://field.tscn"
     return {"scene": here, "things": [thing(p) for p in at], "size": [640, 640], "paused": False,
             "texts": [{"text": LINES[talk - 1], "screen": [300, 600], "button": False, "path": "/root/Field/Talk"}] * bool(talk)
                      + [{"text": plan.get("sign"), "screen": [20, 20], "button": False, "path": "/root/Field/Sign"}] * ("sign" in plan),
@@ -69,16 +69,22 @@ def picture(to, calm):
 
 
 stick = [0, 0]
+seized = None       # the frame the game itself took hold of the player
 
 
 def obey(o):
-    global talk, frame, hits
+    global talk, frame, hits, ending, seized
     if o[0] == "frames":
         for _ in range(o[1]):
             frame += 1
-            for k in held & set(KEYS):
+            if plan.get("cinematic") and PLAYER in at and at[PLAYER][1] < -300:
+                del at[PLAYER]
+                ending = frame
+            for k in held & set(KEYS) if PLAYER in at else ():
                 x, y = at[PLAYER][0] + KEYS[k][0], at[PLAYER][1] + KEYS[k][1]
-                if not talk and not blocked(x, y):
+                if plan.get("holds") and x > 100 and seized is None:
+                    seized = frame
+                if not talk and not blocked(x, y) and (seized is None or frame > seized + 8 * 60):
                     at[PLAYER] = [x, y]
             if plan.get("farmer") == "shy" and FARMER in at and math.dist(at[PLAYER], at[FARMER]) < 100:
                 del at[FARMER]
