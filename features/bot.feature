@@ -171,3 +171,47 @@ Feature: A playtester that costs no tokens
     And the routine "aim" that aims to 3 right and 4 down and notes the stick
     When the bot plays
     Then it says "no stick of a controller does aim_left"
+
+  Scenario: A sign that stays on the screen is no talk to go through
+    Given a sign on the screen that always says "Move with the arrows and talk to people"
+    And the routine "stroll" that walks about and then goes through what is said
+    When the bot plays
+    Then it says "ok  stroll"
+    And it pressed nothing to go on
+
+  Scenario: A thing that is taken by coming close needs no pressing
+    Given the farmer is gone as soon as the player comes close
+    And the routine "take" that uses the farmer until there is none
+    When the bot plays
+    Then it says "ok  take"
+
+  Scenario: A dead end sends the player far around
+    Given a wall so long that the way around it leads far away
+    And the routine "greet" that walks to the farmer, talks and expects "carrots"
+    When the bot plays
+    Then it says "ok  greet"
+
+  Scenario: A mistake in a routine is a gap to repair, with its line
+    Given the routine "oops" with a mistake in it
+    When the bot plays
+    Then it says "an error in the routine or move: ZeroDivisionError"
+    And it says "oops.py line 2"
+
+  Scenario: What a level needs is learned first, and a failed lesson gets another try
+    Given the field needs what a player learns in the school
+    And the lesson goes wrong the first 2 times
+    When the bot plays "of_the_field"
+    Then it says "ok  of_the_field"
+
+  Scenario: A lesson that never works is the gap, not the level
+    Given the field needs what a player learns in the school
+    And the lesson goes wrong the first 9 times
+    When the bot plays "of_the_field"
+    Then it says "in school.tscn, played first for what a player learns there"
+
+  Scenario: A game that stops at the start is a gap, not a crash of the bot
+    Given a game that stops right at the start
+    And the routine "greet" that walks to the farmer, talks and expects "carrots"
+    When the bot plays
+    Then it says "GAP greet"
+    And it says "the game stopped, or did not answer"

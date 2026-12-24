@@ -615,6 +615,8 @@ def run(root: Path, name: str, do, scene: str = "", seconds: int = 120, save: st
                             pass
             except TimeoutError:
                 out["gap"] = f"the game did not start, or did not answer for {seconds} s"
+            except Gap as e:                    # before there was anything to play
+                out["gap"] = str(e)
             finally:
                 if bot:
                     out.update(changes=bot.changes, played=bot.seconds, log=bot.log, found=bot.found)

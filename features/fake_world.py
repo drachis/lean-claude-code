@@ -26,7 +26,9 @@ night, clouds = not 6 <= hour < 20, plan.get("clouds", True)
 held, talk, frame, pressed, hits = set(), 0, 0, [], 0
 
 
-def blocked(x, y): return bool(plan.get("wall")) and 150 < x < 200 and (plan["wall"] == "closed" or -150 < y < 400)
+def blocked(x, y):
+    ends = {"closed": (-math.inf, math.inf), "long": (-1700, 1700)}.get(plan.get("wall"), (-150, 400))
+    return bool(plan.get("wall")) and 150 < x < 200 and ends[0] < y < ends[1]
 
 
 def thing(path):
@@ -38,7 +40,8 @@ def thing(path):
 def state():
     here = "res://next.tscn" if plan.get("exit") and at[PLAYER][1] < -300 else scene[0] if scene else "res://field.tscn"
     return {"scene": here, "things": [thing(p) for p in at], "size": [640, 640], "paused": False,
-            "texts": [{"text": LINES[talk - 1], "screen": [300, 600], "button": False}] if talk else [],
+            "texts": [{"text": LINES[talk - 1], "screen": [300, 600], "button": False, "path": "/root/Field/Talk"}] * bool(talk)
+                     + [{"text": plan.get("sign"), "screen": [20, 20], "button": False, "path": "/root/Field/Sign"}] * ("sign" in plan),
             "controls": {"move_left": ["key Left"], "move_right": ["key Right"], "interact": ["key E"], "attack": ["key X"]}}
 
 
@@ -77,6 +80,8 @@ def obey(o):
                 x, y = at[PLAYER][0] + KEYS[k][0], at[PLAYER][1] + KEYS[k][1]
                 if not talk and not blocked(x, y):
                     at[PLAYER] = [x, y]
+            if plan.get("farmer") == "shy" and FARMER in at and math.dist(at[PLAYER], at[FARMER]) < 100:
+                del at[FARMER]
     elif o[0] == "down":
         held.add(o[1])
         pressed.append(o[1])
@@ -89,6 +94,9 @@ def obey(o):
         held.discard(o[1])
     elif o[0] == "state":
         return state()
+    elif o[0] == "go":
+        scene[:] = [o[1]]
+        at[PLAYER] = [0.0, 0.0]
     elif o[0] == "at":
         return [at.get(p) for p in o[1:]]
     elif o[0] == "value":
@@ -117,5 +125,7 @@ def obey(o):
 
 
 with socket.create_connection(("127.0.0.1", int(port))) as link:
+    if plan.get("dies"):
+        sys.exit("the field is broken")
     for line in link.makefile("r", encoding="utf-8"):
         link.sendall((json.dumps([obey(o) for o in json.loads(line)]) + "\n").encode())

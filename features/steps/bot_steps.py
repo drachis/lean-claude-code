@@ -193,3 +193,50 @@ def _(c, name): write(c, name, 'def play(bot):\n    bot.aim(3, 4)\n    bot.log.a
 
 @given("a game without a stick to aim")
 def _(c): plan(c, no_stick=True)
+
+
+@given('a sign on the screen that always says "{text}"')
+def _(c, text): plan(c, sign=text)
+
+
+@given('the routine "{name}" that walks about and then goes through what is said')
+def _(c, name): write(c, name, 'def play(bot):\n    bot.walk_to((0, 390), near=10)\n    bot.log.append(f"said {bot.dismiss()}")\n')
+
+
+@then("it pressed nothing to go on")
+def _(c): assert "E" not in pressed(c), pressed(c)
+
+
+@given("the farmer is gone as soon as the player comes close")
+def _(c): plan(c, farmer="shy")
+
+
+@given('the routine "{name}" that uses the farmer until there is none')
+def _(c, name): write(c, name, 'def play(bot):\n    bot.use("/root/Field/Farmer", until=lambda b: b.value("/root/Field/Farmer", "global_position") is None)\n    bot.log.append("got it")\n')
+
+
+@given("a wall so long that the way around it leads far away")
+def _(c): plan(c, wall="long")
+
+
+@given('the routine "{name}" with a mistake in it')
+def _(c, name): write(c, name, "def play(bot):\n    bot.wait(1 / 0)\n")
+
+
+@given("the field needs what a player learns in the school")
+def _(c):
+    write(c, "of_the_field", 'scene = "field.tscn"\n\n\ndef play(bot):\n    bot.log.append(f"now in {bot.scene}")\n')
+    (c.root / ".game/order.py").write_text('def before(scene):\n    return ["school.tscn"] if scene == "field.tscn" else []\n', "utf-8")
+
+
+@given("the lesson goes wrong the first {n:d} times")
+def _(c, n):
+    write(c, "finish_school", f'scene = "school.tscn"\n\n\ndef learn(bot):\n    bot.tries = getattr(bot, "tries", 0) + 1\n    bot.expect(bot.tries > {n}, "the lesson to be learned")\n\n\ndef play(bot):\n    pass\n')
+
+
+@when('the bot plays "{name}"')
+def _(c, name): bot(c, name)
+
+
+@given("a game that stops right at the start")
+def _(c): plan(c, dies=True)
