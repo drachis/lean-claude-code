@@ -70,6 +70,19 @@ generator in another language counts on the number being changed.
 So no saving here either: the cheapest runs were those that missed something. What it bought is that a place found once is found again, and
 what it can cost is that a session trusts a moment that leaves a place out. After a task, add what the moment did not know, as `/lean:retro` does.
 
+Then three more PICO-8 games, each at the state before a change its author had really asked for, so that the author's own fix shows what
+was needed. A Sonnet session that did not know the change described each game, for $0.28 to $0.44. Two sessions with the MCP and two
+without were given the author's wish:
+
+| game, wish | with | without | right, as we read the changes |
+|---|---|---|---|
+| cards: a hand that bobs should rest still | $0.072, $0.070 | $0.078, $0.078 | all four, the same one line |
+| city: an empty plot should use no power | $0.176, $0.172 | $0.154, $0.170 | all four |
+| dragon: no rest in the middle of a fight | $0.166, $0.147 | $0.156, $0.160 | all four; they differ in whether sheep count as foes |
+
+About the same cost, $0.80 for the six sessions on each side, before the price of describing the games. In a game of 7 to 22 short files a
+session finds its way by itself. The changes were read, not played.
+
 ### What it took to describe a whole game
 
 All 18 quests of Threadbare are now described: one Sonnet session per quest, $6.65 together, from $0.23 to $0.51 each. That is the
