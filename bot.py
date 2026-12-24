@@ -247,7 +247,8 @@ class Bot:
                     self.on(4)
                     continue
                 if not route or at_step % 20 == 0 and not wide:
-                    route, wide = self.route(here, goal, near), False
+                    route = self.route(here, goal, near)
+                    wide = self.detour
                 at_step += 1
                 while len(route) > 1 and math.dist(here, route[0]) < CELL * 0.6:
                     route.pop(0)
@@ -289,18 +290,32 @@ class Bot:
 
     def route(self, here: list[float], goal: list[float], near: float, most: int = 60) -> list[tuple[float, float]]:
         """A way through the cells the player's body fits in; to the nearest one that can be reached if the goal cannot."""
-        reach = min(most, max(12, round(math.dist(here, goal) / CELL) + 10))
-        rows = self.ask(["grid", self.me["path"], *here, reach, CELL])[0]
+        out, left = self._route(here, goal, near, most, CELL)
+        self.detour = False
+        if left > near + 2 * CELL and self.seconds > self.__dict__.get("no_way", {}).get((round(goal[0] / 50), round(goal[1] / 50)), -9):
+            # the way may lead far around, or through a gap too narrow for these cells, though not for the player
+            for wide, cell in ((max(120, 2 * most), CELL), (170, CELL / 2)):
+                other, now = self._route(here, goal, near, wide, cell, True)
+                if now < left - 2 * CELL:
+                    self.detour = True
+                    return other
+            self.__dict__.setdefault("no_way", {})[round(goal[0] / 50), round(goal[1] / 50)] = self.seconds + 15       # looking takes a while
+        return out
+
+    def _route(self, here, goal, near, most, cell, all_of_it=False) -> tuple[list[tuple[float, float]], float]:
+        """The way, and how far from the goal it ends."""
+        reach = most if all_of_it else min(most, max(12, round(math.dist(here, goal) / cell) + round(10 * CELL / cell)))
+        rows = self.ask(["grid", self.me["path"], *here, reach, cell])[0]
         if not rows:
-            return []
-        aim = ((goal[0] - here[0]) / CELL + reach, (goal[1] - here[1]) / CELL + reach)
+            return [], 0
+        aim = ((goal[0] - here[0]) / cell + reach, (goal[1] - here[1]) / cell + reach)
         start, best = (reach, reach), (math.dist((reach, reach), aim), (reach, reach))
         came, cost, todo = {start: None}, {start: 0.0}, [(best[0], start)]
         while todo:
             _, at = heapq.heappop(todo)
             if (d := math.dist(at, aim)) < best[0]:
                 best = (d, at)
-            if d * CELL <= near * 0.7:
+            if d * cell <= near * 0.7:
                 break
             for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
                 x, y = at[0] + dx, at[1] + dy
@@ -312,9 +327,9 @@ class Bot:
                     heapq.heappush(todo, (new + math.dist((x, y), aim), (x, y)))
         out, at = [], best[1]
         while at and at != start:
-            out.append((here[0] + (at[0] - reach) * CELL, here[1] + (at[1] - reach) * CELL))
+            out.append((here[0] + (at[0] - reach) * cell, here[1] + (at[1] - reach) * cell))
             at = came[at]
-        return out[::-1]
+        return out[::-1], best[0] * cell
 
     def finish(self, seconds: float = 1200, patience: float = 60) -> str:
         """Plays the scene to its end: goes through what is said and uses whichever move fits, until the game itself goes on to another
@@ -388,8 +403,12 @@ class Bot:
     def use(self, target: str, action: str = "interact", until=None) -> list[str]:
         """Goes up to a thing, faces it and uses it, from another side if it does not answer. Returns what was said.
         until: a test of the bot; an answer after which it is not true came from something else close by, so it tries the next side."""
-        x, y = self.value(target, "global_position")
-        trouble: Gap | None = None
+        at = self.value(target, "global_position")
+        if at is None:
+            if until and until(self):
+                return []
+            raise Gap(f"{target.rpartition('/')[2]} is not there")
+        (x, y), trouble = at, None
         for dx, dy in ((-60, 0), (60, 0), (0, 60), (0, -60)):
             start, before = self.scene, self.texts
             try:
@@ -400,6 +419,8 @@ class Bot:
                     return []
                 if apart(self.me, {"at": [x, y]}) > 110:
                     continue
+            if self.value(target, "global_position") is None:       # to come close was enough
+                return self.dismiss()
             self.face(target)
             self.press(action)
             self.wait(0.8)
