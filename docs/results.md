@@ -93,9 +93,10 @@ read. "Plain" has no MCP server. CodeGraph (1.6.7) is a graph of all calls, here
 | Godot: 6 bugs, told as a user would | $0.116 | $0.158 | $0.107 |
 | Godot: 3 of "how does this flow from there to here?" | $0.064 | $0.072 | $0.078 |
 | Godot: 2 of "what would have to change if this took one more argument?" | $0.167 | $0.105 | $0.050 |
-| 4 more of those, 3 in Freeciv and 1 in Godot, not used while we improved it | $0.139 | not tried | **$0.042** |
+| 4 more of those, 3 in Freeciv and 1 in Godot | $0.139 | not tried | **$0.042** |
 
-- **Who calls a function is where it pays: 70% less, and 3 steps in place of 10.** `about` gives every call with the function it is in, in one answer.
+- **Who calls a function is where it pays: 70% less, and 3 steps in place of 10, on 4 questions.** They are not a clean test: their first runs
+  showed us mistakes that we then put right, and the plain runs are from before that. It has to be repeated on fresh questions. `about` gives every call with the function it is in, in one answer.
   Of the 66 files to name in those sessions, each of the two missed one.
 - **For finding a bug it makes little difference.** On Godot all found the same 5 of 6. On ten Freeciv bugs told by players both were right in 18 of 20,
   at $0.093 plain and $0.104 with this MCP. When the report names the function, all are right within 3 steps.
@@ -103,6 +104,29 @@ read. "Plain" has no MCP server. CodeGraph (1.6.7) is a graph of all calls, here
 - **What had been in the way:** Claude Code hides a server's tools behind a search unless one is marked to be always loaded. A name inside a sentence was
   taken for ordinary words. And in C the function around a call was often wrong, so sessions checked every answer by hand. Before those were put
   right, the 4 questions cost $0.144.
+
+### Better answers for bugs: tried on fresh tasks, and not a gain yet
+
+24 bugs and wishes from later commits of Godot, Freeciv and Threadbare, told in a player's words, two sessions for each setup. The same task in the
+same setup differs by a factor of 1.33 from one run to the next, so with 48 runs a saving has to be over 8% to mean something.
+
+| | cost as billed | at one cache price | tokens | right file |
+|---|---|---|---|---|
+| plain | $0.111 | $0.111 | 314k | 80% |
+| plain, with this MCP: four ways to answer | $0.110 to $0.120 | the same | | 81% to 85% |
+| three tools, low effort, 5-minute cache, no MCP | $0.047 (-58%) | $0.060 (-46%) | 76k (-76%) | 83% |
+| that, and our answer put into the request | $0.033 (-70%) | $0.042 (-62%) | 49k (-85%) | 77% |
+
+- **The way of running a session gave the saving, not the answers.** It was cheaper on all 24 tasks. Part of it is only a price: writing to the
+  5-minute cache costs less than to the 1-hour one, and a session that pauses for longer than 5 minutes pays to write it again. Most of the tokens
+  saved are ones read again from the cache, the cheapest kind.
+- **The -70% did not hold.** On 19 fresh tasks that setup cost 1% more than the same without our answer. Where our answer had missed the file, sessions
+  gave up sooner: cheaper, and right in 59% where they had been in 72%.
+- **Finding the file is not what costs.** Every setup saw it by the second step, and then took 4 to 6 more to understand it. Even handing over
+  the very code that the real fix changed saved only 43%.
+- CodeGraph, with its answers capped, cost 21% more than the third row on the 8 Freeciv tasks (range 0% to 37% more).
+
+These sessions only looked for the place to change, with one model (Sonnet). They changed nothing.
 
 ### What it took to describe a whole game
 
