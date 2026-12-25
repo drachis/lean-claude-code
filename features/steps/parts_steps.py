@@ -1,5 +1,6 @@
 import json
 import shutil
+import sqlite3
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor
@@ -288,3 +289,80 @@ def _(c): assert c.done.stdout.strip() == "True", c.done
 
 @given('the farmer\'s talk "{path}" with a part "{part}"')
 def _(c, path, part): put(c, path, f"~ start\nFarmer: Good day!\n=> {part}\n~ {part}\nFarmer: The goblins steal my turnips at night.\n=> END\n")
+
+
+@when("I list the tools of the parts server")
+def _(c):
+    ask = "\n".join(json.dumps({"jsonrpc": "2.0", "id": i, "method": m, "params": {}}) for i, m in enumerate(("initialize", "tools/list")))
+    r = subprocess.run([sys.executable, str(ROOT / "parts.py")], cwd=c.root, input=ask, capture_output=True, text=True, encoding="utf-8")
+    c.tools = {t["name"]: t for t in json.loads(r.stdout.splitlines()[-1])["result"]["tools"]}
+
+
+@then('"{name}" is one that Claude Code always shows')
+def _(c, name):
+    assert [n for n, t in c.tools.items() if t.get("_meta", {}).get("anthropic/alwaysLoad")] == [name], c.tools
+
+
+def kept(c):
+    """file -> its number in the kept index, which it gets anew when it is read again."""
+    db = sqlite3.connect(c.root / ".claude/lean/parts.db")
+    try:
+        return dict(db.execute("select path, id from files"))
+    finally:
+        db.close()
+
+
+@when('a new session asks about "{ask}"')
+def _(c, ask):
+    c.before = kept(c)
+    c.server.stdin.close()
+    c.server.wait(10)
+    c.server = None
+    c.execute_steps(f'when the session asks about "{ask}"')
+
+
+@then('only "{path}" was read again')
+def _(c, path):
+    after = kept(c)
+    assert len(after) > 330 and {p for p in after if after[p] != c.before.get(p)} == {path}
+
+
+def state(folder, but=()):
+    return {p.relative_to(folder).as_posix(): p.read_bytes() for p in folder.rglob("*") if p.is_file() and not p.relative_to(folder).as_posix().startswith(but)}
+
+
+@given("everything is committed")
+def _(c):
+    git(c, "add", "-A")
+    git(c, "commit", "-qm", "all")
+    git(c, "status")                # so that git's own notes on the files are up to date
+    c.was = state(c.root)
+
+
+@then('the index is in "{path}"')
+def _(c, path): assert (c.root / path).stat().st_size > 10000
+
+
+@then("git has nothing to commit, and its own folder and my files are as they were")
+def _(c):
+    assert state(c.root, (".claude/lean/",)) == c.was
+    assert not git(c, "status", "--porcelain", "-uall").strip()
+
+
+@then('there is no "{path}" folder')
+def _(c, path): assert not (c.root / path).exists()
+
+
+@given('two classes that both have a function "step"')
+def _(c):
+    put(c, "scene/tween.cpp", '#include "tween.h"\n\nbool Tween::step(double delta) {\n\tstart_tweeners(delta);\n\treturn true;\n}\n\nvoid start_tweeners(double d) {\n}\n')
+    put(c, "scene/tree.cpp", '#include "tween.h"\n\nvoid SceneTree::process_tweens(double delta) {\n\tfor (Tween *tween : tweens) {\n\t\ttween->step(delta);\n}\n')
+    put(c, "editor/progress.cpp", "void Progress::step(int at) {\n}\n\nvoid load_all() {\n\tprogress.step(1);\n}\n")
+
+
+@then('"{first}" comes before "{second}"')
+def _(c, first, second): assert -1 < c.told.find(first) < c.told.find(second), c.told
+
+
+@given('a C file with "{a}" and "{b}"')
+def _(c, a, b): put(c, "common/treaty.c", f"{a}\n{{\n  return 0;\n}}\n\n{b}\n{{\n  return 0;\n}}\n")

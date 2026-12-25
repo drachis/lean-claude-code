@@ -11,6 +11,11 @@ Feature: Setting up a project
     And CLAUDE.md still has the project's own notes
     And the trail hooks are installed
 
+  Scenario: Git's own folder is left to git
+    When I run setup
+    Then nothing in the .git folder has changed
+    And .gitignore leaves out ".claude/settings.local.json"
+
   Scenario: Running it again changes nothing
     Given I have run setup
     When I run setup

@@ -130,11 +130,11 @@ def install_trails(root: Path) -> None:
     write_rules(local, rules)
     print("Trails: three hooks in .claude/settings.local.json")
     if subprocess.run(["git", "check-ignore", "-q", str(local)], cwd=root).returncode:    # it holds this machine's paths
-        exclude = root / subprocess.run(["git", "rev-parse", "--git-path", "info/exclude"], cwd=root, capture_output=True,
-                                        text=True, check=True).stdout.strip()
-        exclude.parent.mkdir(exist_ok=True)
-        with exclude.open("a", encoding="utf-8") as f:
-            f.write("\n.claude/settings.local.json\n")
+        ignored = root / ".gitignore"
+        had = ignored.read_bytes() if ignored.exists() else b""
+        end = b"\r\n" if b"\r\n" in had else b"\n"
+        ignored.write_bytes(had + (end if had and not had.endswith(b"\n") else b"") + b".claude/settings.local.json" + end)
+        print("Added .claude/settings.local.json to .gitignore")
 
 
 def has_plugin(root: Path) -> bool:

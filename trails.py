@@ -39,7 +39,7 @@ PLACE = re.compile(rf"(?<![/\w])(\w[\w./-]*\.(?:{ENDINGS}))\b(?::((?:[A-Za-z_]\w
 LINE = re.compile(r"^- (\S+) \| (.*?) \| asked as: (.*?) \| (\d+)x, last (\d{4}-\d\d-\d\d)$")
 DEFINES = re.compile(r"^\s*(?:(?:export|default|async|static|public|private|protected|internal|override|final|abstract|"
                      r"inline|local|pub(?:\([^)]*\))?)\s+)*(?:def|func|function|fn|fun|class|interface|struct|impl|enum|"
-                     r"trait|module)\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)")
+                     r"trait|module)\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\b(?![\s*&]+\w+\s*\()")      # not C's struct player *civil_war(
 C_LIKE = re.compile(r"^[A-Za-z_][\w\s*&:<>,~]*?\b(\w+)\s*\([^;]*$")      # int main(int argc, ...  with no indent
 TIMES = "\u00d7"
 RARE = 0.02      # a word that at most this share of commits use says enough on its own

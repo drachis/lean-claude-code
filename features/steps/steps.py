@@ -102,6 +102,7 @@ def _(c):
     put(c, "tests/test_upload.py", "from src import upload\n")
     put(c, "CLAUDE.md", "# Mine\nkeep this\n")
     commit(c, "Start")
+    c.git_was = git_folder(c)
 
 
 @given("I have run setup")
@@ -600,3 +601,14 @@ def _(c):
     lock = c.root / ".claude/trails/lock"
     lock.touch()
     os.utime(lock, (time.time() - 60,) * 2)
+
+
+def git_folder(c): return {p.relative_to(c.root).as_posix(): p.read_bytes() for p in (c.root / ".git").rglob("*") if p.is_file()}
+
+
+@then("nothing in the .git folder has changed")
+def _(c): assert git_folder(c) == c.git_was
+
+
+@then('.gitignore leaves out "{path}"')
+def _(c, path): assert path in (c.root / ".gitignore").read_text("utf-8").splitlines()

@@ -144,9 +144,8 @@ class Game:
             raise Mistake(f"no kind {kind!r}; this game has {', '.join(self.kinds)}")
         k, out = self.kinds[kind], {}
         under = re.compile("".join(re.escape(x) if x != "*" else r"[^.]+" for x in re.split(r"(\*)", k["under"])) + r"\." if k.get("under") else "")
-        for path, f in sorted(self.project.files.items()):
-            if not fnmatchcase(path, k["files"]):
-                continue
+        for path in sorted(p for p in self.project.files if fnmatchcase(p, k["files"])):
+            f = self.project.files[path]
             inside = [(under.match(name), name, v, line) for name, v, line in f.values or constants(f) + tables(f)]
             rows = [(name[m.end():], v, line) for m, name, v, line in inside if m]
             if k.get("each", "file") == "file":
@@ -618,9 +617,10 @@ def write(root: Path, texts: dict[str, str]) -> None:
 def draft(project) -> dict[str, str]:
     """The kinds of thing, guessed from the content files, as files for .game/: for a person, or a session, to correct."""
     folders: dict[tuple[str, str], list[str]] = {}
-    for path, f in project.files.items():
-        if f.values and Path(path).suffix in (".json", ".cfg", ".ini", ".toml", ".ruleset", ".tres") and "/" in path and not lean.is_test(path) \
-                and "test" not in path.lower().split("/")[0] and "export_presets" not in path and "theme" not in path.lower():
+    for path in project.files:
+        if Path(path).suffix in (".json", ".cfg", ".ini", ".toml", ".ruleset", ".tres") and "/" in path and not lean.is_test(path) \
+                and "test" not in path.lower().split("/")[0] and "export_presets" not in path and "theme" not in path.lower() \
+                and project.files[path].values:
             folders.setdefault((path.rpartition("/")[0], Path(path).suffix), []).append(path)
     out: dict[str, str] = {}
 

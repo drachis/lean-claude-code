@@ -13,7 +13,9 @@ project fits together. Scenes are described by the names engine tools take: the 
 
 If the project has a .game/ folder, the game's own things and actions are tools too: see game.py.
 
-Everything is read from the files as they are now, so there is no map to keep up to date. It knows functions, classes and
+Everything is read from the files as they are now, so there is no map to keep up to date. What a file defines and names is kept
+in SQLite, and only files that changed are read again: in memory for a small project, in .claude/lean/ for a large one, a
+folder that tells git to ignore it, or in .claude/trails/ if that is there. It knows functions, classes and
 constants in common languages, the values in JSON, INI, TOML and Godot files, and Godot's signals and scenes. The links are
 found by matching names in the text, not by running or compiling the code, so they are a good guide and not a proof.
 """
@@ -30,6 +32,7 @@ import subprocess
 import sys
 import threading
 from collections import Counter, defaultdict
+from collections.abc import Iterator, Mapping
 from concurrent.futures import ProcessPoolExecutor
 from functools import lru_cache
 from pathlib import Path
@@ -41,16 +44,21 @@ import trails
 
 CONTENT = {".json", ".ruleset", ".tscn", ".tres", ".cfg", ".ini", ".toml", ".godot", ".dialogue"}
 READ = lean.CODE | CONTENT
-VERSION = 2             # of the kept index: raise it when what is kept changes
+VERSION = 3             # of the kept index: raise it when what is kept changes
+LARGE = 300             # files; the index of a project with more is kept on disk
 BIG = 1_000_000         # characters; larger files are left out
+MANY = 6                # names in one question
 SHOWN = 6               # files in the answer to a task
 WORD = re.compile(r"[A-Za-z_]\w{2,}")
 REACHED = re.compile(r"(?<=[.\"'>:])[A-Za-z_]\w{2,}|\b[A-Za-z_]\w{2,}(?=\s*[(.])")     # x.name, "name", name( and name.
 KIN = {s: k for k, group in enumerate(((".js", ".jsx", ".ts", ".tsx"), (".c", ".cc", ".cpp", ".h", ".hpp"),
                                        (".java", ".kt"), (".gd", ".tscn", ".tres", ".godot", ".dialogue"))) for s in group}
+HEADERS = (".h", ".hh", ".hpp")
 SCENES = (".tscn", ".godot")
 CONSTANT = re.compile(r"^(?:@export\S*\s+|export\s+|static\s+|pub\s+)*(?:(?:const|var|let)\s+([A-Za-z_]\w*)|([A-Za-z_]\w*)\s*(?::[^=]*)?=(?!=))")
 NAMED = re.compile(r"^\s*(?:#define|signal|class_name|type|typedef)\s+([A-Za-z_]\w*)")
+MENTIONED = re.compile(r"[\w./-]+\.\w{1,8}\b")                         # a file named by its path or its name
+TELLING = re.compile(r"[a-z\d]_?[A-Z]|[A-Za-z]_[A-Za-z]")             # no ordinary word: camelCase or snake_case
 NOT_NAMES = {"if", "for", "while", "switch", "return", "else", "do", "case", "sizeof", "defined"}
 
 
@@ -58,12 +66,16 @@ class Refused(Exception):
     """Told to the session as an error it can act on."""
 
 
+def kin(path: str) -> int | str:
+    """Files of one kin can call into each other."""
+    suffix = os.path.splitext(path)[1]
+    return KIN.get(suffix, suffix)
+
+
 class File:
     def __init__(self, path: str, text: str):
         self.path, self.lines = path, text.splitlines()
         self.code = Path(path).suffix in lean.CODE
-        self.words, self.reached = Counter(WORD.findall(text)), set(REACHED.findall(text))
-        self.kin = KIN.get(Path(path).suffix, Path(path).suffix)
         self.names: list[tuple[str, int]] = []              # what it defines, and on which line
         self.values: list[tuple[str, str, int]] = []        # in content: name, value, line
         if self.code:
@@ -147,20 +159,21 @@ def stamps(root: Path) -> dict[str, tuple[int, int]]:
     return now
 
 
-def parts_of(at: tuple[Path, str]) -> tuple[str, list[tuple[str, float, list[tuple[str, int, bool]]]]]:
-    """What the index keeps of one file: for each function, constant and value its label, length and words."""
+def parts_of(at: tuple[Path, str]) -> tuple:
+    """What the index keeps of one file: its path and length; for each function, constant and value of what is no test its
+    label, length and words; the names it defines; the words in it, and whether each is used as a name; the files it mentions."""
     root, path = at
-    if lean.is_test(path):
-        return path, []
-    f = File(path, (root / path).read_text("utf-8", "replace"))
-    things = [(f"{name}:{line}", name, "\n".join(f.lines[max(0, line - 4):min(f.end(i), line + 150)]))
-              for i, (name, line) in enumerate(f.names)]
-    things += [(f"{name} = {value[:60]} (line {line})", name.replace("_", " "), value) for name, value, line in f.values]
-    out = []
-    for label, name, text in things:
-        body, named = Counter(filter(None, map(stem, split(text)))), trails.path_words(name)
-        out.append((label, 1 + sum(body.values()) / 120, [(w, body[w], w in named) for w in body.keys() | named]))
-    return path, out
+    text = (root / path).read_text("utf-8", "replace")
+    f, out = File(path, text), []
+    if not lean.is_test(path):
+        things = [(f"{name}:{line}", name, "\n".join(f.lines[max(0, line - 4):min(f.end(i), line + 150)]))
+                  for i, (name, line) in enumerate(f.names)]
+        things += [(f"{name} = {value[:60]} (line {line})", name.replace("_", " "), value) for name, value, line in f.values]
+        for label, name, body_text in things:
+            body, named = Counter(filter(None, map(stem, split(body_text)))), trails.path_words(name)
+            out.append((label, 1 + sum(body.values()) / 120, [(w, body[w], w in named) for w in body.keys() | named]))
+    reached = set(REACHED.findall(text))
+    return path, len(f.lines), out, f.names, [(w, w in reached) for w in set(WORD.findall(text)) if len(w) > 3], set(MENTIONED.findall(text))
 
 
 @lru_cache(None)
@@ -169,47 +182,132 @@ def stem(word: str) -> str:
 
 
 class Index:
-    """Every function, constant and value with the words in it, in SQLite, so a question reads only what it needs and a
-    changed file is the only one read again. Kept in the project's .claude/trails/ if that is there, else in memory."""
+    """What every file defines, uses and mentions, and the words of its functions, constants and values, in SQLite, so that a
+    question reads only what it needs and a changed file is the only one read again."""
+    TABLES = """
+        create table files (id integer primary key, path text unique, changed int, size int, lines int);
+        create table parts (id integer primary key, path text, label text, length real);
+        create table has (word text, part int, times int, named int);
+        create table defs (name text, file int, line int);
+        create table uses (word text, file int, reached int);
+        create table says (base text, said text, file int);"""
+    BY = {"by_word": "has (word)", "by_part": "has (part)", "by_path": "parts (path)", "def_name": "defs (name)", "def_file": "defs (file)",
+          "use_word": "uses (word)", "use_file": "uses (file)", "say_base": "says (base)", "say_file": "says (file)"}
 
-    def __init__(self, root: Path, keep: bool = True):
-        self.root, folder = root, root / ".claude" / "trails"
-        self.db = sqlite3.connect(folder / "parts.db" if keep and folder.is_dir() else ":memory:", timeout=20)
+    def __init__(self, root: Path, keep: bool = True, large: bool = False):
+        self.root = root
+        self.db = sqlite3.connect((self.place(root, large) if keep else None) or ":memory:", timeout=60)
         self.db.execute("pragma cache_size = -200000")
+        self.db.execute("pragma synchronous = off")         # it can always be made again
         if self.db.execute("pragma user_version").fetchone()[0] != VERSION:
-            self.db.executescript(f"""drop table if exists files; drop table if exists parts; drop table if exists has;
-                create table files (path text primary key, changed int, size int);
-                create table parts (id integer primary key, path text, label text, length real);
-                create table has (word text, part int, times int, named int);
-                create index by_word on has (word); create index by_part on has (part); create index by_path on parts (path);
-                pragma user_version = {VERSION};""")
+            old = [name for name, in self.db.execute("select name from sqlite_master where type = 'table' and name not like 'sqlite%'")]
+            self.db.executescript("begin immediate;" + "".join(f"drop table {name};" for name in old) + self.TABLES + self.made()
+                                  + f"pragma user_version = {VERSION}; commit;")
+
+    @classmethod
+    def made(cls) -> str:
+        return "".join(f"create index {name} on {what};" for name, what in cls.BY.items())
+
+    @staticmethod
+    def place(root: Path, large: bool) -> Path | None:
+        """The file it is kept in, if it is kept."""
+        folder = root / ".claude" / "trails"
+        if folder.is_dir():
+            return folder / "parts.db"
+        if large:
+            folder = root / ".claude" / "lean"
+            try:
+                folder.mkdir(parents=True, exist_ok=True)
+                if not (folder / ".gitignore").exists():
+                    (folder / ".gitignore").write_text("# made again when it is needed: safe to delete\n*\n", "utf-8")
+                return folder / "parts.db"
+            except OSError:
+                pass
+        return None
+
+    @classmethod
+    def open(cls, root: Path, now: dict[str, tuple[int, int]]) -> Index:
+        """The index, up to date. One that is damaged is made anew, and one that stays locked is done without this once."""
+        large = len(now) > LARGE
+        for keep in (True, True, False):
+            try:
+                index = cls(root, keep, large)
+                index.update(now)
+                return index
+            except sqlite3.OperationalError:            # in use by another session
+                continue
+            except sqlite3.DatabaseError:               # not a database any more
+                index = None
+                try:
+                    cls.place(root, large).unlink(missing_ok=True)
+                except OSError:
+                    pass
+        raise Refused("the index of the project's parts cannot be made")
 
     def update(self, now: dict[str, tuple[int, int]]) -> None:
-        had = {path: (changed, size) for path, changed, size in self.db.execute("select * from files")}
-        stale = [path for path in had if had[path] != now.get(path)]
-        fresh = [path for path in now if had.get(path) != now[path]]
-        if not stale and not fresh:
+        had = {path: (changed, size) for path, changed, size in self.db.execute("select path, changed, size from files")}
+        if had == now:
             return
         with self.db:
-            for path in stale:
+            self.db.execute("begin immediate")          # another session may be at the same: then this one finds it done
+            had = {path: (n, (changed, size)) for n, path, changed, size in self.db.execute("select id, path, changed, size from files")}
+            stale = [(path, n) for path, (n, stamp) in had.items() if stamp != now.get(path)]
+            fresh = [path for path in now if path not in had or had[path][1] != now[path]]
+            for path, n in stale:
                 self.db.execute("delete from has where part in (select id from parts where path = ?)", (path,))
                 self.db.execute("delete from parts where path = ?", (path,))
-                self.db.execute("delete from files where path = ?", (path,))
+                for table in ("defs", "uses", "says"):
+                    self.db.execute(f"delete from {table} where file = ?", (n,))
+                self.db.execute("delete from files where id = ?", (n,))
             work = [(self.root, path) for path in fresh]
-            if len(fresh) > 200:            # much to read, such as the first time: on several cores
+            if len(fresh) > 200:            # much to read, such as the first time: on several cores, and sorted at the end
+                for name in self.BY if not had else ():
+                    self.db.execute(f"drop index {name}")
                 with ProcessPoolExecutor(min(8, os.cpu_count() or 1)) as pool:
                     self.add(pool.map(parts_of, work, chunksize=16), now)
+                for name, what in self.BY.items() if not had else ():
+                    self.db.execute(f"create index {name} on {what}")
             else:
                 self.add(map(parts_of, work), now)
 
     def add(self, read, now: dict[str, tuple[int, int]]) -> None:
         part = self.db.execute("select coalesce(max(id), 0) from parts").fetchone()[0]
-        for path, things in read:
-            self.db.execute("insert or replace into files values (?, ?, ?)", (path, *now[path]))
+        many = self.db.executemany
+        for path, lines, things, names, words, said in read:
+            n = self.db.execute("insert into files (path, changed, size, lines) values (?, ?, ?, ?)", (path, *now[path], lines)).lastrowid
             for label, length, found in things:
                 part += 1
                 self.db.execute("insert into parts values (?, ?, ?, ?)", (part, path, label, length))
-                self.db.executemany("insert into has values (?, ?, ?, ?)", [(w, part, times, named) for w, times, named in found])
+                many("insert into has values (?, ?, ?, ?)", [(w, part, times, named) for w, times, named in found])
+            many("insert into defs values (?, ?, ?)", [(name, n, line) for name, line in names])
+            many("insert into uses values (?, ?, ?)", [(w, n, reached) for w, reached in words])
+            many("insert into says values (?, ?, ?)", [(x.rsplit("/", 1)[-1], x.removeprefix("//"), n) for x in said])
+
+    # what is asked of it
+
+    def defined(self, name: str) -> list[tuple[str, int]]:
+        return self.db.execute("select path, line from defs join files on id = file where name = ? order by 1, 2", (name,)).fetchall()
+
+    def using(self, word: str) -> list[tuple[str, int]]:
+        """The files with this word, and whether each uses it as a name."""
+        return self.db.execute("select path, reached from uses join files on id = file where word = ? order by 1", (word,)).fetchall()
+
+    def used_in(self, path: str) -> list[tuple[str, int, str]]:
+        """The names in this file that some file defines: name, whether it is used as one, the file that defines it."""
+        return self.db.execute("select distinct word, reached, d.path from files f join uses u on u.file = f.id join defs on name = word "
+                               "join files d on d.id = defs.file where f.path = ?", (path,)).fetchall()
+
+    def mentions(self, base: str) -> list[tuple[str, str]]:
+        """Where a file of this name is mentioned: in which file, and as what."""
+        return self.db.execute("select path, said from says join files on id = file where base = ? order by 1", (base,)).fetchall()
+
+    def mentioned_in(self, path: str) -> list[str]:
+        return [said for said, in self.db.execute("select said from says join files on id = file where path = ?", (path,))]
+
+    def sizes(self) -> dict[str, tuple[int, int]]:
+        """Each file -> its lines and how many names it defines."""
+        many = dict(self.db.execute("select file, count(*) from defs group by file"))
+        return {path: (lines, many.get(n, 0)) for n, path, lines in self.db.execute("select id, path, lines from files")}
 
     def matches(self, ask: str) -> list[tuple[str, list[tuple[float, str]], set[str]]]:
         """The files whose parts share the rarest words with the task, best first: (path, parts by score, words shared)."""
@@ -235,80 +333,104 @@ class Index:
                          + [f"- {path}: " + ", ".join(label for _, label in parts[:4]) for path, parts, _ in best]) if best else ""
 
 
+class Files(Mapping):
+    """The project's files by path, each read when it is first asked for."""
+
+    def __init__(self, root: Path):
+        self.root, self.now, self.read = root, {}, {}
+
+    def update(self, now: dict[str, tuple[int, int]]) -> None:
+        self.read = {path: f for path, f in self.read.items() if self.now.get(path) == now.get(path)}
+        self.now = now
+
+    def text(self, path: str) -> str:
+        return (self.root / path).read_text("utf-8", "replace")
+
+    def __getitem__(self, path: str) -> File:
+        if path not in self.now:
+            raise KeyError(path)
+        if path not in self.read:
+            self.read[path] = File(path, self.text(path))
+        return self.read[path]
+
+    def __contains__(self, path: object) -> bool:
+        return path in self.now
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(self.now)
+
+    def __len__(self) -> int:
+        return len(self.now)
+
+
 class Project:
     def __init__(self, root: Path):
-        self.root, self.files, self.seen = root.resolve(), {}, {}
-        self.index = Index(self.root)
+        self.root, self.index = root.resolve(), None
+        self.files = Files(self.root)
 
     def refresh(self) -> Project:
         """Read what changed since last time."""
-        now, changed = stamps(self.root), False
-        for path in self.seen.keys() - now.keys():
-            del self.files[path]
-            changed = True
-        for path, stamp in now.items():
-            if self.seen.get(path) != stamp:
-                self.files[path] = File(path, (self.root / path).read_text("utf-8", "replace"))
-                changed = True
-        self.seen = now
-        if changed:
+        now = stamps(self.root)
+        if self.index is None:
+            self.index = Index.open(self.root, now)
+        elif now != self.files.now:
             self.index.update(now)
-            self.link()
+        else:
+            return self
+        self.files.update(now)
+        self.owned, self.users = {}, {}         # kept until a file changes: name -> what `owners` says; path -> what `used_by` says
+        names = Counter(Path(p).name for p in now)
+        self.by_name = {Path(p).name: p for p in now if names[Path(p).name] == 1}
         return self
-
-    def link(self) -> None:
-        self.where, self.having = defaultdict(list), defaultdict(set)       # name -> places; word -> files with it
-        for f in self.files.values():
-            for name, line in f.names:
-                self.where[name].append((f.path, line))
-            for w in f.words:
-                self.having[w].add(f.path)
-        for names in (Counter(Path(p).name for p in self.files),):
-            self.by_name = {Path(p).name: p for p in self.files if names[Path(p).name] == 1}
 
     # ---- how things connect
 
-    def means(self, name: str, there: File, here: File) -> bool:
+    def owners(self, name: str) -> tuple[set[str], bool]:
+        """The files that define a name, none if it is too short or defined in more than two, and whether it is no ordinary word."""
+        if name not in self.owned:
+            places = {p for p, _ in self.index.defined(name)} if len(name) > 3 else set()
+            self.owned[name] = places if len(places) <= 2 else set(), TELLING.search(name) is not None
+        return self.owned[name]
+
+    def means(self, name: str, there: str, here: str, reached: int) -> bool:
         """Whether this name in `here` can be taken for the one defined in `there`. An ordinary word has to be used as a
         name (called, or reached with a dot), and code in one language does not call into another."""
-        return (len(name) > 3 and there.kin == here.kin and len({p for p, _ in self.where[name]}) <= 2
-                and here.path not in {p for p, _ in self.where[name]}
-                and (name in here.reached or re.search(r"[a-z\d]_?[A-Z]|[A-Za-z]_[A-Za-z]", name) is not None))
+        owners, telling = self.owners(name)
+        return bool(owners) and here not in owners and kin(there) == kin(here) and bool(telling or reached)
 
     def uses(self, f: File) -> dict[str, set[str]]:
         """Other files this one uses -> by which names."""
         out = defaultdict(set)
-        for w in f.words:
-            for p, _ in self.where.get(w, ()):
-                if self.means(w, self.files[p], f):
-                    out[p].add(w)
-        for m in re.findall(r"[\w./-]+\.\w{1,6}\b", "\n".join(f.lines)):
-            p = m.removeprefix("//") if m.removeprefix("//") in self.files else self.by_name.get(m.rsplit("/", 1)[-1])
+        for name, reached, p in self.index.used_in(f.path):
+            if self.means(name, p, f.path, reached):
+                out[p].add(name)
+        for said in self.index.mentioned_in(f.path):
+            p = said if said in self.files else self.by_name.get(said.rsplit("/", 1)[-1])
             if p and p != f.path:
                 out[p]                          # named by its path
         return out
 
     def used_by(self, f: File) -> dict[str, set[str]]:
-        out = defaultdict(set)
-        for name, _ in f.names:
-            if len(name) > 3:
-                for p in self.having[name]:
-                    if self.means(name, f, self.files[p]):
+        if f.path in self.users:
+            return self.users[f.path]
+        out = self.users[f.path] = defaultdict(set)
+        for name in {name for name, _ in f.names}:
+            if self.owners(name)[0]:
+                for p, reached in self.index.using(name):
+                    if self.means(name, f.path, p, reached):
                         out[p].add(name)
         base = Path(f.path).name
-        for p in self.having.get(Path(f.path).stem, set()) - {f.path}:
-            if any(base in row for row in self.files[p].lines) and self.by_name.get(base) == f.path:
+        for p, said in self.index.mentions(base):
+            if p != f.path and (said == f.path or said not in self.files and self.by_name.get(base) == f.path):
                 out[p]
         return out
 
     def tests(self, path: str) -> list[str]:
         """The tests that name this file, or something only it defines."""
         f, stem = self.files[path], Path(path).stem
-        found = {p for p in self.used_by(f) if lean.is_test(p)} if f.code else set()
-        for p, g in self.files.items():
-            if lean.is_test(p) and p != path and (len(stem) > 3 and stem in g.words or path in "\n".join(g.lines)):
-                found.add(p)
-        return sorted(found, key=lambda p: (stem not in p, p))
+        found = set(self.used_by(f)) if f.code else set()
+        found |= {p for p, _ in self.index.using(stem)} | {p for p, said in self.index.mentions(Path(path).name) if said.endswith(path)}
+        return sorted((p for p in found if lean.is_test(p) and p != path), key=lambda p: (stem not in p, p))
 
     # ---- the answers
 
@@ -323,21 +445,37 @@ class Project:
             return self.overview(at + "/")
         if at in self.by_name:
             return self.file_page(self.files[self.by_name[at]])
-        if at in self.where:
-            return self.name_page(at)
+        names = [n for n in re.split(r"[\s,;]+", at.replace("()", "")) if n]
+        if all(re.fullmatch(r"[A-Za-z_][\w.:]*", n) and self.places(n) for n in names[:MANY]):         # step, or Tween::step, or several
+            return "\n".join(self.name_page(n, len(names) == 1) for n in names[:MANY])
+        # a sentence that holds a name of the code is about that: Tween::step, tween.step, step() or set_step
+        said = dict.fromkeys(m[1] for m in re.finditer(r"([A-Za-z_]\w*(?:(?:::|\.)[A-Za-z_]\w*)*)(\(\))?", ask)
+                             if m[2] or "::" in m[1] or TELLING.search(re.split(r"::|\.", m[1])[-1]))
+        names = [n for n in said if n not in self.files and n not in self.by_name and 0 < len(self.places(n)) <= MANY][:MANY]
+        if names:
+            return "\n".join(self.name_page(n, len(names) == 1) for n in names)
         return self.task_page(ask)
 
+    def places(self, name: str) -> list[tuple[str, int]]:
+        """Where a name is defined. Of Tween::step or tween.step, the ones in a class or file called so, if there are any."""
+        owner, _, last = name.replace("::", ".").rpartition(".")
+        found = self.index.defined(last)
+        if owner and found:
+            whose, plain = owner.rpartition(".")[2], lean.plain(owner.rpartition(".")[2])
+            found = ([(p, n) for p, n in found if re.search(rf"\b{whose}\s*(::|\.)\s*{last}\b", self.files[p].lines[n - 1])]
+                     or [(p, n) for p, n in found if lean.plain(Path(p).stem) == plain] or found)
+        return found
+
     def overview(self, folder: str) -> str:
-        inside = [f for p, f in self.files.items() if p.startswith(folder)]
+        inside = {p: size for p, size in self.index.sizes().items() if p.startswith(folder)}       # (lines, names defined)
         groups, single = defaultdict(list), []
-        for f in inside:
-            first, _, more = f.path[len(folder):].partition("/")
-            (groups[first].append(f) if more else single.append(f))
+        for p in sorted(inside, key=lambda p: (-inside[p][1], p)):
+            first, _, more = p[len(folder):].partition("/")
+            (groups[first] if more else single).append(p)
         out = [f"{len(inside)} code and content files in {folder or 'the project'}. Ask about a folder, a file, a name, or your task."]
-        for g, fs in sorted(groups.items(), key=lambda kv: -len(kv[1]))[:25]:
-            top = sorted(fs, key=lambda f: -len(f.names))[:4]
-            out.append(f"- {folder}{g}/ ({len(fs)}): " + ", ".join(Path(f.path).name for f in top))
-        for f in sorted(single, key=lambda f: -len(f.names))[:25]:
+        for g, ps in sorted(groups.items(), key=lambda kv: -len(kv[1]))[:25]:
+            out.append(f"- {folder}{g}/ ({len(ps)}): " + ", ".join(Path(p).name for p in ps[:4]))
+        for f in (self.files[p] for p in single[:25]):
             out.append(f"- {f.path} ({len(f.lines)} lines): " + ", ".join([n for n, _ in f.names][:6] or [n for n, _, _ in f.values][:4]))
         return "\n".join(out)
 
@@ -384,21 +522,42 @@ class Project:
                 signals.append(f"signal {got['signal']} from {got['from']} to {got['to']}, method {got['method']}")
         return [f"res://{f.path}", *nodes[:60], *([f"and {len(nodes) - 60} more nodes"] if len(nodes) > 60 else []), *signals]
 
-    def name_page(self, name: str) -> str:
+    def name_page(self, name: str, whole: bool = True) -> str:
+        """Where it is defined, with its text if that is one place, what it calls and what uses it, to follow a chain from one to the next."""
+        places, last = self.places(name), re.split(r"::|\.", name)[-1]
         out = []
-        for path, line in self.where[name][:5]:
+        for path, line in places[:5]:
             f = self.files[path]
-            i = next(i for i, x in enumerate(f.names) if x == (name, line))
-            out.append(self.show(path, line, min(f.end(i), line + 40)))
-        defined = {(p, n) for p, n in self.where[name]}
-        seen = [(p, n, row.strip()[:110]) for p in sorted(self.having[name]) for n, row in enumerate(self.files[p].lines, 1)
-                if (p, n) not in defined and re.search(rf"\b{name}\b", row)]
+            i = f.names.index((last, line))
+            end = f.end(i)
+            out.append(self.show(path, line, min(end, line + 40)) if whole and len(places) == 1 else f"{path}:{line}-{end}: {f.lines[line - 1].strip()[:140]}")
+            calls = {}
+            for m in re.finditer(r"([A-Za-z_]\w{3,})\s*\(", "\n".join(f.lines[line:end])):
+                other = self.index.defined(m[1]) if m[1] not in calls and m[1] != last and not m[1].isupper() else ()
+                if other and len({p for p, _ in other}) <= 2 and kin(other[0][0]) == kin(path):
+                    code = [at for at in other if Path(at[0]).suffix not in HEADERS] or other       # not the header that names it too
+                    calls[m[1]] = m[1] + (" {}:{}".format(*code[0]) if len(code) == 1 else f" ({len(code)} places)")
+            if calls:
+                out.append("  calls " + "; ".join(list(calls.values())[:12]) + (f"; and {len(calls) - 12} more" if len(calls) > 12 else ""))
+        if len(places) > 5:
+            out.append(f"and defined in {len(places) - 5} more places: " + ", ".join(sorted({p for p, _ in places[5:]})[:6]))
+        defined, word = set(self.index.defined(last)), re.compile(rf"\b{last}\b")
+        near, owner = {kin(p) for p, _ in places}, re.split(r"::|\.", name)[-2:-1]
+        about = {p for p, _ in self.index.using(owner[0])} | {p for p, _ in places} if owner else set()        # for Tween::step, the files that speak of a Tween
+        seen = [(p, n, row.strip()[:110]) for p in self.having(last) for n, row in enumerate(self.files.text(p).splitlines(), 1)
+                if (p, n) not in defined and word.search(row)]
+        seen.sort(key=lambda x: (kin(x[0]) not in near, bool(owner) and x[0] not in about, re.search(rf"\b{last}\s*\(", x[2]) is None, x[2].startswith(("//", "#", "--", "*")), lean.is_test(x[0])))
         for p, n, row in seen[:25]:
             inside = self.files[p].inside(n)
             out.append(f"{p}:{n}" + (f" in {inside}" if inside else "") + f": {row}")
         if len(seen) > 25:
-            out.append(f"and {len(seen) - 25} more places")
+            files = list(dict.fromkeys(p for p, _, _ in seen[25:]))
+            out.append(f"and {len(seen) - 25} more places, in {', '.join(files[:12])}" + (f" and {len(files) - 12} more files" if len(files) > 12 else ""))
         return "\n".join(out)
+
+    def having(self, name: str) -> list[str]:
+        """The files with this name in them. A short one is not kept in the index."""
+        return [p for p, _ in self.index.using(name)] if len(name) > 3 else sorted(self.files)
 
     def task_page(self, ask: str) -> str:
         best = self.index.matches(ask)
@@ -441,8 +600,13 @@ class Project:
                 rx = re.compile(find, re.I)
             except re.error as e:
                 raise Refused(f"find is not a regular expression: {e}") from e
-            hits = [(f, n, row) for f in self.files.values() for n, row in enumerate(f.lines, 1) if rx.search(row)]
-            out += [f"{f.path}:{n}" + (f" in {f.inside(n)}" if f.inside(n) else "") + f": {row.strip()[:140]}" for f, n, row in hits[:50]]
+            # most files have no hit, which one search of the whole text tells, but not if it looks around itself, past the line's end
+            whole = None if re.search(r"\(\?|\\[AZ]", find) else re.compile(find, re.I | re.M)
+            texts = ((p, self.files.text(p)) for p in self.files)
+            hits = [(p, n, row) for p, text in texts if not whole or whole.search(text) for n, row in enumerate(text.splitlines(), 1) if rx.search(row)]
+            for p, n, row in hits[:50]:
+                inside = self.files[p].inside(n)
+                out.append(f"{p}:{n}" + (f" in {inside}" if inside else "") + f": {row.strip()[:140]}")
             out.append(f"{len(hits)} lines match" + (", the first 50 are shown" if len(hits) > 50 else ""))
         return "\n".join(out) or "Give places to read, or find to search."
 
@@ -498,12 +662,14 @@ def split(text: str) -> list[str]:
 
 def tool(name: str, says: str, needs: list[str], /, **args: dict) -> dict:
     return {"name": name, "description": says, "inputSchema": {"type": "object", "properties": args, "required": needs},
-            "annotations": {"readOnlyHint": name not in ("change", "play"), "openWorldHint": False}}
+            "annotations": {"readOnlyHint": name not in ("change", "play"), "openWorldHint": False},
+            **({"_meta": {"anthropic/alwaysLoad": True}} if name == "about" else {})}       # else Claude Code hides it behind a search, and sessions start with grep
 
 
 TOOLS = [
-    tool("about", "Start here. A folder, file or name of this project, or your task in a sentence: where it is, what it uses, "
-         "what uses it, its tests.", ["ask"], ask={"type": "string"}),
+    tool("about", "Start here, before searching. Your task in a sentence, or a file, folder or name of this project, or a few names such as "
+         "\"Tween::step, process\": where it is, what it calls or uses, what calls or uses it, its tests. It follows a chain through the code "
+         "in fewer steps than a search does.", ["ask"], ask={"type": "string"}),
     tool("look", "Read many places in one call, such as [\"src/a.py:40-90\", \"src/b.py\"], or search all files with find, a "
          "regular expression.", [], places={"type": "array", "items": {"type": "string"}}, find={"type": "string"}),
     tool("change", "Make every edit of a change in one call, all or none, then run the tests that cover those files and report. "
@@ -641,20 +807,7 @@ if __name__ == "__main__":
         sys.stdout.reconfigure(encoding="utf-8")
         event = json.load(sys.stdin)
         root = Path(os.environ.get("CLAUDE_PROJECT_DIR") or event["cwd"]).resolve()
-        for keep in (True, False):                      # a damaged or locked index: do without it this once
-            try:
-                index = Index(root, keep)
-                index.update(stamps(root))
-                print(index.brief(event["prompt"]))
-                break
-            except sqlite3.OperationalError:            # in use by another session
-                continue
-            except sqlite3.DatabaseError:               # not a database any more: made anew by the next request
-                index = None
-                try:
-                    (root / ".claude" / "trails" / "parts.db").unlink(missing_ok=True)
-                except OSError:
-                    pass
+        print(Index.open(root, stamps(root)).brief(event["prompt"]))
     elif len(sys.argv) > 1:
         sys.stdout.reconfigure(encoding="utf-8")
         print(call(Project(Path(sys.argv[1])), "about", {"ask": " ".join(sys.argv[2:])})["content"][0]["text"])

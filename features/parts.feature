@@ -179,3 +179,49 @@ Feature: The project's own parts, over MCP
   Scenario: Many sessions starting at once
     When 6 sessions with the parts start at the same moment
     Then all 6 have started
+
+  Scenario: The tool to begin with is seen without a search
+    When I list the tools of the parts server
+    Then "about" is one that Claude Code always shows
+
+  Scenario: A large project is read once, not in every session
+    Given 330 more source files
+    And the session has asked about "open_door"
+    When "extra/thing_7.py" also calls "open_door"
+    And a new session asks about "open_door"
+    Then it is told "extra/thing_7.py"
+    And only "extra/thing_7.py" was read again
+
+  Scenario: The index of a large project does not touch my files or git's
+    Given 330 more source files
+    And everything is committed
+    When the session asks about "open_door"
+    Then the index is in ".claude/lean/parts.db"
+    And git has nothing to commit, and its own folder and my files are as they were
+
+  Scenario: The index of a small project is not written anywhere
+    When the session asks about "open_door"
+    Then there is no ".claude/lean" folder
+
+  Scenario: Following a chain through the code
+    Given two classes that both have a function "step"
+    When the session asks about "Tween::step, process_tweens"
+    Then it is told "scene/tween.cpp:3-7: bool Tween::step(double delta) {"
+    And it is told "calls start_tweeners scene/tween.cpp:8"
+    And it is told "scene/tree.cpp:5 in process_tweens"
+    And it is told "calls step (2 places)"
+    And it is told "scene/tree.cpp:3-6: void SceneTree::process_tweens(double delta) {"
+    And "scene/tree.cpp:5" comes before "editor/progress.cpp"
+
+  Scenario: C functions that return a struct or an enum go by their own name
+    Given a C file with "enum dipl_reason can_make_treaty(int a)" and "struct player *civil_war(int b)"
+    When the session asks about "can_make_treaty, civil_war"
+    Then it is told "common/treaty.c:1-5: enum dipl_reason can_make_treaty(int a)"
+    And it is told "common/treaty.c:6-9: struct player *civil_war(int b)"
+
+  Scenario: A question that holds a name of the code is about that name
+    Given two classes that both have a function "step"
+    When the session asks about "Tween::step callers and overrides, including tests"
+    Then it is told "scene/tree.cpp:5 in process_tweens"
+    When the session asks about "who starts process_tweens, and when?"
+    Then it is told "scene/tree.cpp:3"
