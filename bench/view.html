@@ -99,7 +99,8 @@ function oneRound(round, key) {
   $("title").textContent = "Setups, mean per task";
   const failed = done.filter(r => r.passed === false).length, live = runs.filter(r => r.state == "running").length;
   $("note").textContent = `${done.length} of ${runs.length} runs finished${live ? ", updating by itself" : ""}${failed ? `, ${failed} did not pass their check` : ""}. `
-    + (shared.length ? `Over the ${shared.length} of ${tasks.length} tasks every setup finished. ` : "No task was finished by every setup, so each is compared with the base on the tasks both ran. ") + "Shorter is better; the dashed line is " + base + ".";
+    + (shared.length ? `Over the ${shared.length} of ${tasks.length} tasks every setup finished. ` : "No task was finished by every setup, so each is compared with the base on the tasks both ran. ") + "Shorter is better; the dashed line is " + base + "."
+    + (failed ? " Passed: " + setups.map(x => { const c = of.get(x).filter(r => shared.includes(r.task) && r.passed !== null); return c.length ? `${x} ${c.filter(r => r.passed).length} of ${c.length}` : ""; }).filter(Boolean).join(", ") + "." : "");
   bars("setups", rows, "panel", order, $("setups").clientWidth < 800 ? 2 : 4, measures.map(([, p]) => p));
   const byTask = withRoom(tasks.flatMap(t => setups.filter(s => has(s, t)).map(s => row(s, of.get(s), [t], has(base, t) ? of.get(base) : null, key, {task: t, base: s == base}))), "task");
   byTask.forEach(r => r.text = text(r));
@@ -144,7 +145,7 @@ function allRounds(key, family) {
 async function detail(r) {
   const d = await (await fetch(`/run.json?round=${encodeURIComponent(r.round)}&run=${encodeURIComponent(r.run)}`)).json();
   const box = $("detail").firstElementChild; box.innerHTML = "<header><button rel=prev aria-label=Close></button><strong></strong></header><p></p><pre></pre><table><thead><tr><th>#<th>context<th>new<th>out<th>called</thead></table>";
-  box.querySelector("button").onclick = () => $("detail").close(); box.querySelector("strong").textContent = r.run; box.querySelector("pre").textContent = d.answer || "(no answer yet)";
+  box.querySelector("button").onclick = () => $("detail").close(); box.querySelector("strong").textContent = r.run; box.querySelector("pre").textContent = (d.ask ? "ASKED\n" + d.ask + "\n\nANSWERED\n" : "") + (d.answer || "(no answer yet)");
   for (const f of r.files) { const a = document.createElement("a"); a.href = `/file?round=${encodeURIComponent(r.round)}&f=${encodeURIComponent(r.run + "." + f)}`; a.textContent = f; a.target = "_blank"; box.querySelector("p").append(a, " "); }
   const body = box.querySelector("table").createTBody();
   d.turns.forEach((t, i) => { const tr = body.insertRow(); for (const v of [i + 1, show("input", t.context), show("input", t.new), t.out, t.calls.join("; ") || "(answer)"]) tr.insertCell().textContent = v; });
@@ -178,6 +179,6 @@ addEventListener("hashchange", () => {
   draw();
 });
 let wait; addEventListener("resize", () => { clearTimeout(wait); wait = setTimeout(draw, 200); }); dark.onchange = draw;
-refresh(true); setInterval(() => all.some(r => r.state == "running") && !$("detail").open && refresh(), 8000);
+refresh(true); setInterval(() => !document.hidden && !$("detail").open && refresh(), 10000);   // new runs may come at any time
 </script>
 </html>

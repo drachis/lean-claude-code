@@ -106,7 +106,8 @@ class Handler(BaseHTTPRequestHandler):
             p = inside(q.get("round", ""), q.get("run", "") + ".jsonl")
             if p:
                 a = audit(p)
-                body = json.dumps({"turns": a["turns"], "answer": (a["final"] or {}).get("result", "")})
+                body = json.dumps({"turns": a["turns"], "answer": (a["final"] or {}).get("result", ""),
+                                   "ask": p.with_suffix(".ask").read_text("utf-8") if p.with_suffix(".ask").exists() else ""})
         elif u.path == "/file":
             p = inside(q.get("round", ""), q.get("f", ""))
             if p and p.suffix in (".diff", ".tests"):
