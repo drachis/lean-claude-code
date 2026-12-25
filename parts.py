@@ -44,7 +44,7 @@ import trails
 
 CONTENT = {".json", ".ruleset", ".tscn", ".tres", ".cfg", ".ini", ".toml", ".godot", ".dialogue"}
 READ = lean.CODE | CONTENT
-VERSION = 3             # of the kept index: raise it when what is kept changes
+VERSION = 4             # of the kept index: raise it when what is kept changes
 LARGE = 300             # files; the index of a project with more is kept on disk
 BIG = 1_000_000         # characters; larger files are left out
 MANY = 6                # names in one question
@@ -58,6 +58,7 @@ SCENES = (".tscn", ".godot")
 CONSTANT = re.compile(r"^(?:@export\S*\s+|export\s+|static\s+|pub\s+)*(?:(?:const|var|let)\s+([A-Za-z_]\w*)|([A-Za-z_]\w*)\s*(?::[^=]*)?=(?!=))")
 NAMED = re.compile(r"^\s*(?:#define|signal|class_name|type|typedef)\s+([A-Za-z_]\w*)")
 MENTIONED = re.compile(r"[\w./-]+\.\w{1,8}\b")                         # a file named by its path or its name
+OTHERS = re.compile(r"(?:^|/)(?:third[-_]?party|vendor|node_modules)/", re.I)     # code of others, kept in the project: seldom what a task is about
 TELLING = re.compile(r"[a-z\d]_?[A-Z]|[A-Za-z]_[A-Za-z]")             # no ordinary word: camelCase or snake_case
 NOT_NAMES = {"if", "for", "while", "switch", "return", "else", "do", "case", "sizeof", "defined"}
 
@@ -196,7 +197,15 @@ class Index:
 
     def __init__(self, root: Path, keep: bool = True, large: bool = False):
         self.root = root
-        self.db = sqlite3.connect((self.place(root, large) if keep else None) or ":memory:", timeout=60)
+        at = self.place(root, large) if keep else None
+        self.db = sqlite3.connect(at or ":memory:", timeout=60)
+        if at and self.db.execute("pragma user_version").fetchone()[0] not in (0, VERSION):       # of an older version: a new file is much
+            self.db.close()                                                                       # quicker than clearing a large one
+            try:
+                at.unlink()
+            except OSError:                                 # another session has it open
+                pass
+            self.db = sqlite3.connect(at, timeout=60)
         self.db.execute("pragma cache_size = -200000")
         self.db.execute("pragma synchronous = off")         # it can always be made again
         if self.db.execute("pragma user_version").fetchone()[0] != VERSION:
@@ -322,7 +331,8 @@ class Index:
                 shared[path].add(w)
         parts = defaultdict(list)
         for part, s in score.items():
-            parts[where[part][0]].append((s, where[part][1]))
+            path, label = where[part]
+            parts[path].append((s * 0.3 if OTHERS.search(path) else s, label))
         found = [(path, sorted(ps, reverse=True), shared[path]) for path, ps in parts.items()]
         return sorted(found, key=lambda r: (-sum(s / 2 ** i for i, (s, _) in enumerate(r[1][:4])), r[0]))
 
@@ -547,12 +557,22 @@ class Project:
         seen = [(p, n, row.strip()[:110]) for p in self.having(last) for n, row in enumerate(self.files.text(p).splitlines(), 1)
                 if (p, n) not in defined and word.search(row)]
         seen.sort(key=lambda x: (kin(x[0]) not in near, bool(owner) and x[0] not in about, re.search(rf"\b{last}\s*\(", x[2]) is None, x[2].startswith(("//", "#", "--", "*")), lean.is_test(x[0])))
-        for p, n, row in seen[:25]:
-            inside = self.files[p].inside(n)
-            out.append(f"{p}:{n}" + (f" in {inside}" if inside else "") + f": {row}")
-        if len(seen) > 25:
-            files = list(dict.fromkeys(p for p, _, _ in seen[25:]))
-            out.append(f"and {len(seen) - 25} more places, in {', '.join(files[:12])}" + (f" and {len(files) - 12} more files" if len(files) > 12 else ""))
+        if len(seen) <= 25:
+            for p, n, row in seen:
+                inside = self.files[p].inside(n)
+                out.append(f"{p}:{n}" + (f" in {inside}" if inside else "") + f": {row}")
+            return "\n".join(out)
+        files = defaultdict(list)               # many: a line for each file, with the function and line of each place
+        for p, n, _ in seen:
+            files[p].append(n)
+        out.append(f"{len(seen)} places in {len(files)} files name it:")
+        for p, lines in list(files.items())[:60]:
+            within = defaultdict(list)
+            for n in lines[:40]:
+                within[self.files[p].inside(n)].append(str(n))
+            out.append(f"{p}: " + "; ".join(f"{name} {','.join(ns)}".strip() for name, ns in within.items()) + (f"; and {len(lines) - 40} more" if len(lines) > 40 else ""))
+        if len(files) > 60:
+            out.append(f"and {len(files) - 60} more files")
         return "\n".join(out)
 
     def having(self, name: str) -> list[str]:
@@ -667,9 +687,10 @@ def tool(name: str, says: str, needs: list[str], /, **args: dict) -> dict:
 
 
 TOOLS = [
-    tool("about", "Start here, before searching. Your task in a sentence, or a file, folder or name of this project, or a few names such as "
-         "\"Tween::step, process\": where it is, what it calls or uses, what calls or uses it, its tests. It follows a chain through the code "
-         "in fewer steps than a search does.", ["ask"], ask={"type": "string"}),
+    tool("about", "Start here, before searching. Takes your task in a sentence, or a file, folder or name of this project: where it is, what "
+         "it uses, what uses it, its tests. Of a function, such as wipe_unit or Tween::step (several at once if you like), it gives every "
+         "place that calls it with the function that place is in, and what it calls itself, in one answer. A search does not tell you that, so "
+         "ask this for who calls something, what a change would touch, or how one thing leads to another.", ["ask"], ask={"type": "string"}),
     tool("look", "Read many places in one call, such as [\"src/a.py:40-90\", \"src/b.py\"], or search all files with find, a "
          "regular expression.", [], places={"type": "array", "items": {"type": "string"}}, find={"type": "string"}),
     tool("change", "Make every edit of a change in one call, all or none, then run the tests that cover those files and report. "

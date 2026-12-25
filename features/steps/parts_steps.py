@@ -366,3 +366,41 @@ def _(c, first, second): assert -1 < c.told.find(first) < c.told.find(second), c
 
 @given('a C file with "{a}" and "{b}"')
 def _(c, a, b): put(c, "common/treaty.c", f"{a}\n{{\n  return 0;\n}}\n\n{b}\n{{\n  return 0;\n}}\n")
+
+
+@given('the project holds a copy of its own "{path}" as "{other}"')
+def _(c, path, other): put(c, other, (c.root / path).read_text("utf-8"))
+
+
+@given('{n:d} files that each call "{name}" twice')
+def _(c, n, name):
+    for i in range(n):
+        put(c, f"extra/caller_{i}.gd", f"func go():\n\tdoor.{name}()\n\tdoor.{name}()\n")
+
+
+@given('a C function "{name}" that declares "{a}" and "{b}" and then calls "{other}"')
+def _(c, name, a, b, other):
+    put(c, "server/units.c", f"static void {name}(struct player *whose,\n                       struct city *where)\n{{\n  {a}\n  {b}\n\n  {other}(here);\n}}\n\n"
+                             f"void {other}(struct tile *at)\n{{\n}}\n")
+
+
+def version(c, new=None):
+    db = sqlite3.connect(c.root / ".claude/lean/parts.db")
+    try:
+        if new:
+            db.execute("create table of_old (x)")
+            db.execute(f"pragma user_version = {new}")
+            db.commit()
+        return db.execute("pragma user_version").fetchone()[0], db.execute("select count(*) from sqlite_master where name = 'of_old'").fetchone()[0]
+    finally:
+        db.close()
+
+
+@given("the index is marked as made by an older version")
+def _(c):
+    c.version = version(c)[0]
+    version(c, 1)
+
+
+@then("the index is of this version")
+def _(c): assert version(c) == (c.version, 0), version(c)

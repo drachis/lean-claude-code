@@ -99,4 +99,8 @@ branch off from the point one of them reached. Then, in the main copy:
   ([how](playtest.md)), so that the next session starts from them.
 - **On your build server:** `uv run game.py PROJECT --check` fails when a moment points at code that has moved or gone.
 
+**In a large project** (over 300 files) what the files define and use is kept in `.claude/lean/`, a folder that tells git to ignore it and that
+is safe to delete. It is made at the first question: about 10 seconds for Freeciv's 2,100 files, about 40 seconds and 410 MB for the Godot engine's
+9,700. After that each question reads again only the files that changed, saved or not yet committed, so it follows your edits. Nothing is written in `.git`.
+
 Without the plugin, `lean.py run --parts` starts a single session with the same tools.

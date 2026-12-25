@@ -225,3 +225,28 @@ Feature: The project's own parts, over MCP
     Then it is told "scene/tree.cpp:5 in process_tweens"
     When the session asks about "who starts process_tweens, and when?"
     Then it is told "scene/tree.cpp:3"
+
+  Scenario: The project's own code comes before code of others that it holds
+    Given the project holds a copy of its own "core/door.gd" as "thirdparty/door/door.gd"
+    When the session asks about "make the door open more slowly"
+    Then the first file it is told is "core/door.gd"
+
+  Scenario: A name with very many callers still has them all in one answer
+    Given 30 files that each call "open_door" twice
+    When the session asks about "open_door"
+    Then it is told "61 places in 31 files name it:"
+    And it is told "extra/caller_29.gd: go 2,3"
+    And the answer is under 3000 characters
+
+  Scenario: In C, a variable of a struct's type is not taken for the function around it
+    Given a C function "remove_all" that declares "struct tile *here;" and "enum kind why = NONE;" and then calls "wipe_unit"
+    When the session asks about "wipe_unit"
+    Then it is told "in remove_all: wipe_unit(here);"
+
+  Scenario: An index made by an older version is made anew
+    Given 330 more source files
+    And the session has asked about "open_door"
+    And the index is marked as made by an older version
+    When a new session asks about "open_door"
+    Then it is told "core/key.gd"
+    And the index is of this version

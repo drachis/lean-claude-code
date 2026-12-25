@@ -83,6 +83,27 @@ without were given the author's wish:
 About the same cost, $0.80 for the six sessions on each side, before the price of describing the games. In a game of 7 to 22 short files a
 session finds its way by itself. The changes were read, not played.
 
+### In a large project: who calls this?
+
+We put real bugs and questions about the Godot engine (9,700 files of code and content) and Freeciv (2,100) to Sonnet, two sessions each, which could only
+read. "Plain" has no MCP server. CodeGraph (1.6.7) is a graph of all calls, here with its answers capped at 6,000 characters, as uncapped it cost more.
+
+| each question, as billed | plain | CodeGraph, capped | this MCP |
+|---|---|---|---|
+| Godot: 6 bugs, told as a user would | $0.116 | $0.158 | $0.107 |
+| Godot: 3 of "how does this flow from there to here?" | $0.064 | $0.072 | $0.078 |
+| Godot: 2 of "what would have to change if this took one more argument?" | $0.167 | $0.105 | $0.050 |
+| 4 more of those, 3 in Freeciv and 1 in Godot, not used while we improved it | $0.139 | not tried | **$0.042** |
+
+- **Who calls a function is where it pays: 70% less, and 3 steps in place of 10.** `about` gives every call with the function it is in, in one answer.
+  Of the 66 files to name in those sessions, each of the two missed one.
+- **For finding a bug it makes little difference.** On Godot all found the same 5 of 6. On ten Freeciv bugs told by players both were right in 18 of 20,
+  at $0.093 plain and $0.104 with this MCP. When the report names the function, all are right within 3 steps.
+- **A description drafted from Freeciv's own help did not help on those bugs** either: 18 of 20, at $0.107. It has 55 moments and cost $1.72 to write.
+- **What had been in the way:** Claude Code hides a server's tools behind a search unless one is marked to be always loaded. A name inside a sentence was
+  taken for ordinary words. And in C the function around a call was often wrong, so sessions checked every answer by hand. Before those were put
+  right, the 4 questions cost $0.144.
+
 ### What it took to describe a whole game
 
 All 18 quests of Threadbare are now described: one Sonnet session per quest, $6.65 together, from $0.23 to $0.51 each. That is the

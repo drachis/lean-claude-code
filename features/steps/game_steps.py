@@ -244,7 +244,7 @@ def _(c):
 @then("git shows only settings, notes and the .game folder")
 def _(c):
     seen = [row[3:] for row in git(c, "status", "--porcelain", "-uall").splitlines()]
-    assert all(p.startswith((".game/", ".claude/")) or p == "CLAUDE.md" for p in seen), seen
+    assert all(p.startswith((".game/", ".claude/")) or p in ("CLAUDE.md", ".gitignore") for p in seen), seen
     assert {p for p in seen if p.startswith(".claude/")} <= {".claude/settings.json", ".claude/trails/.gitignore", ".claude/trails/config.json"}, seen
 
 

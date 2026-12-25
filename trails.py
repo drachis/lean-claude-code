@@ -39,7 +39,7 @@ PLACE = re.compile(rf"(?<![/\w])(\w[\w./-]*\.(?:{ENDINGS}))\b(?::((?:[A-Za-z_]\w
 LINE = re.compile(r"^- (\S+) \| (.*?) \| asked as: (.*?) \| (\d+)x, last (\d{4}-\d\d-\d\d)$")
 DEFINES = re.compile(r"^\s*(?:(?:export|default|async|static|public|private|protected|internal|override|final|abstract|"
                      r"inline|local|pub(?:\([^)]*\))?)\s+)*(?:def|func|function|fn|fun|class|interface|struct|impl|enum|"
-                     r"trait|module)\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\b(?![\s*&]+\w+\s*\()")      # not C's struct player *civil_war(
+                     r"trait|module)\s+(?:\([^)]*\)\s*)?([A-Za-z_]\w*)\b(?!\s*[*&]|\s+\w+\s*(?:[(;=,)\[]|$))")      # not C's struct tile *here; or enum kind of(int a)
 C_LIKE = re.compile(r"^[A-Za-z_][\w\s*&:<>,~]*?\b(\w+)\s*\([^;]*$")      # int main(int argc, ...  with no indent
 TIMES = "\u00d7"
 RARE = 0.02      # a word that at most this share of commits use says enough on its own
@@ -60,7 +60,7 @@ def path_words(path: str) -> set[str]:
 
 def own(path: str) -> bool:
     """Files of this setup, not of the project's work."""
-    return path.startswith((".claude/", ".game/")) or path == "CLAUDE.md"
+    return path.startswith((".claude/", ".game/")) or path in ("CLAUDE.md", ".gitignore")
 
 
 # ---- the map -------------------------------------------------------------------------------------------------------
