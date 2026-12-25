@@ -250,3 +250,48 @@ Feature: The project's own parts, over MCP
     When a new session asks about "open_door"
     Then it is told "core/key.gd"
     And the index is of this version
+
+  Scenario: The answer to a task shows the lines that say so
+    When the session asks about "a bigger speed makes the door slower"
+    Then the first file it is told is "core/door.gd"
+    And it is told "8 in open_door: # slides open; a bigger speed is slower"
+
+  Scenario: A report that only mentions a name is about what it reports
+    When the session asks about "open_door() lets every goblin through when the room is dark and the lamp is out"
+    Then it is told "open_door is defined at core/door.gd:7"
+    And it is not told "places in"
+
+  Scenario: Past commits tell where a thing is changed, even when no word of the code does
+    Given a commit "Fix the creaking noise of hinges" that changed "core/key.gd"
+    When the session asks about "creaking noise from the hinges"
+    Then the first file it is told is "core/key.gd"
+
+  Scenario: A new commit is known at the next question
+    Given the session has asked about "open_door"
+    And a commit "Fix the creaking noise of hinges" that changed "core/key.gd"
+    When the session asks about "creaking noise from the hinges"
+    Then the first file it is told is "core/key.gd"
+
+  Scenario: A header and its source are one row
+    Given the source file "eng/pump.h" says "struct pump { int litres; };"
+    And the source file "eng/pump.c" says "int pump_litres(struct pump *p)\n{\n\treturn p->litres;\n}"
+    When the session asks about "how many litres the pump holds"
+    Then the first file it is told is "eng/pump.c"
+    And it is told "(and pump.h)"
+
+  Scenario: Saying that a class exists does not define it
+    Given the source file "eng/valve.h" says "class Valve {\n\tint open;\n};"
+    And the source file "eng/pipe.h" says "class Valve;"
+    When the session asks about "Valve"
+    Then it is told "eng/valve.h:1"
+    And it is not told "eng/pipe.h:1-1"
+
+  Scenario: A word made of two finds either
+    Given the source file "eng/sign.gd" says "func turn_sign(way):\n\tframe = way"
+    And the source file "eng/post.gd" says "func send_post(letter):\n\tletter.go()"
+    When the session asks about "a signpost that turns no way"
+    Then the first file it is told is "eng/sign.gd"
+
+  Scenario: Calls in a bug report are not a question about callers
+    When the session asks about "the counting is off after open_door is called while a goblin stands in the room"
+    Then it is not told "places in"

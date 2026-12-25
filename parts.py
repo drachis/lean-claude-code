@@ -44,11 +44,16 @@ import trails
 
 CONTENT = {".json", ".ruleset", ".tscn", ".tres", ".cfg", ".ini", ".toml", ".godot", ".dialogue"}
 READ = lean.CODE | CONTENT
-VERSION = 4             # of the kept index: raise it when what is kept changes
+VERSION = 6             # of the kept index: raise it when what is kept changes
+LONG = 1000             # characters of a line that are read for the index; a longer one is data, such as a map's tiles
 LARGE = 300             # files; the index of a project with more is kept on disk
 BIG = 1_000_000         # characters; larger files are left out
 MANY = 6                # names in one question
-SHOWN = 6               # files in the answer to a task
+AHEAD = re.compile(r"\s*(class|struct|enum|union)\b[^{(]*;\s*$")     # class Node; only says that there is one
+CALLERS = re.compile(r"\b(callers?|call sites?|usages?|signature|rename[sd]?|(who|what|which|where|everything|everywhere|all|every)\b.{0,40}\b(calls?|called|uses?|used)"
+                     r"|(argument|parameter)s? (of|to|for)|(extra|more|new|another|add\w*) (\w+ )?(argument|parameter)s?)\b", re.I)
+QUOTED = 4              # of which this many with lines of theirs
+SHOWN = 8               # files in the answer to a task
 WORD = re.compile(r"[A-Za-z_]\w{2,}")
 REACHED = re.compile(r"(?<=[.\"'>:])[A-Za-z_]\w{2,}|\b[A-Za-z_]\w{2,}(?=\s*[(.])")     # x.name, "name", name( and name.
 KIN = {s: k for k, group in enumerate(((".js", ".jsx", ".ts", ".tsx"), (".c", ".cc", ".cpp", ".h", ".hpp"),
@@ -81,7 +86,7 @@ class File:
         self.values: list[tuple[str, str, int]] = []        # in content: name, value, line
         if self.code:
             for n, row in enumerate(self.lines, 1):
-                m = trails.DEFINES.match(row) or NAMED.match(row) or trails.C_LIKE.match(row) or CONSTANT.match(row)
+                m = not AHEAD.match(row) and trails.DEFINES.match(row) or NAMED.match(row) or trails.C_LIKE.match(row) or CONSTANT.match(row)
                 name = m and next(filter(None, m.groups()), "")
                 if not m and n < len(self.lines) and self.lines[n].startswith("(") and re.fullmatch(r"[A-Za-z_]\w*\s*", row):
                     name = row.strip()                      # older C: the name on a line of its own, then ( and what it takes
@@ -164,7 +169,7 @@ def parts_of(at: tuple[Path, str]) -> tuple:
     """What the index keeps of one file: its path and length; for each function, constant and value of what is no test its
     label, length and words; the names it defines; the words in it, and whether each is used as a name; the files it mentions."""
     root, path = at
-    text = (root / path).read_text("utf-8", "replace")
+    text = "\n".join(row[:LONG] for row in (root / path).read_text("utf-8", "replace").splitlines())
     f, out = File(path, text), []
     if not lean.is_test(path):
         things = [(f"{name}:{line}", name, "\n".join(f.lines[max(0, line - 4):min(f.end(i), line + 150)]))
@@ -191,12 +196,17 @@ class Index:
         create table has (word text, part int, times int, named int);
         create table defs (name text, file int, line int);
         create table uses (word text, file int, reached int);
-        create table says (base text, said text, file int);"""
+        create table says (base text, said text, file int);
+        create table commits (id integer primary key, words int);
+        create table told (word text, commit_id int);
+        create table touched (commit_id int, path text);
+        create table head (sha text);"""
     BY = {"by_word": "has (word)", "by_part": "has (part)", "by_path": "parts (path)", "def_name": "defs (name)", "def_file": "defs (file)",
-          "use_word": "uses (word)", "use_file": "uses (file)", "say_base": "says (base)", "say_file": "says (file)"}
+          "use_word": "uses (word)", "use_file": "uses (file)", "say_base": "says (base)", "say_file": "says (file)",
+          "tell_word": "told (word)", "touch_commit": "touched (commit_id)", "touch_path": "touched (path)"}
 
     def __init__(self, root: Path, keep: bool = True, large: bool = False):
-        self.root = root
+        self.root, self.lengths = root, {}
         at = self.place(root, large) if keep else None
         self.db = sqlite3.connect(at or ":memory:", timeout=60)
         if at and self.db.execute("pragma user_version").fetchone()[0] not in (0, VERSION):       # of an older version: a new file is much
@@ -242,6 +252,7 @@ class Index:
             try:
                 index = cls(root, keep, large)
                 index.update(now)
+                index.learn()
                 return index
             except sqlite3.OperationalError:            # in use by another session
                 continue
@@ -257,6 +268,7 @@ class Index:
         had = {path: (changed, size) for path, changed, size in self.db.execute("select path, changed, size from files")}
         if had == now:
             return
+        self.lengths = {}
         with self.db:
             self.db.execute("begin immediate")          # another session may be at the same: then this one finds it done
             had = {path: (n, (changed, size)) for n, path, changed, size in self.db.execute("select id, path, changed, size from files")}
@@ -292,6 +304,40 @@ class Index:
             many("insert into uses values (?, ?, ?)", [(w, n, reached) for w, reached in words])
             many("insert into says values (?, ?, ?)", [(x.rsplit("/", 1)[-1], x.removeprefix("//"), n) for x in said])
 
+    def learn(self) -> None:
+        """Which files the commits changed since last time, and the words of what they say. A file goes by its name now."""
+        head = subprocess.run(["git", "rev-parse", "-q", "--verify", "HEAD"], cwd=self.root, capture_output=True, text=True).stdout.strip()
+        since = (self.db.execute("select sha from head").fetchone() or ("",))[0]
+        if not head or head == since:
+            return
+        if since and subprocess.run(["git", "merge-base", "--is-ancestor", since, head], cwd=self.root, capture_output=True).returncode:
+            since = ""                                  # another branch, or history was rewritten: read it afresh
+        here = subprocess.run(["git", "rev-parse", "--show-prefix"], cwd=self.root, capture_output=True, text=True, encoding="utf-8").stdout.strip()
+        commits = trails.history(self.root, f"{since}..{head}" if since else head)
+        with self.db:
+            if not since:
+                for table in ("commits", "told", "touched"):
+                    self.db.execute(f"delete from {table}")
+            first = self.db.execute("select coalesce(max(id), 0) from commits").fetchone()[0] + 1
+            now, at, rows = {}, defaultdict(set), []    # name -> the number of a file; its number -> commits; (number of words, words)
+            for n, (subject, changes) in enumerate(commits, first):
+                said = trails.words(subject)
+                for kind, name, *new in changes:
+                    if kind == "R":
+                        self.db.execute("update touched set path = ? where path = ?", (new[0].removeprefix(here), name.removeprefix(here))) if since else None
+                        now[new[0]] = now.pop(name, len(now) + n * 10000)
+                    if kind == "D":
+                        now.pop(name, None)
+                    elif said and len(changes) <= trails.SWEEP:
+                        last = new[0] if new else name
+                        at[now.setdefault(last, len(now) + n * 10000)].add(n)
+                rows.append((n, said))
+            self.db.executemany("insert into commits values (?, ?)", [(n, len(said)) for n, said in rows])
+            self.db.executemany("insert into told values (?, ?)", [(w, n) for n, said in rows for w in said])
+            self.db.executemany("insert into touched values (?, ?)", [(n, name.removeprefix(here)) for name, number in now.items() for n in at.get(number, ())])
+            self.db.execute("delete from head")
+            self.db.execute("insert into head values (?)", (head,))
+
     # what is asked of it
 
     def defined(self, name: str) -> list[tuple[str, int]]:
@@ -318,23 +364,83 @@ class Index:
         many = dict(self.db.execute("select file, count(*) from defs group by file"))
         return {path: (lines, many.get(n, 0)) for n, path, lines in self.db.execute("select id, path, lines from files")}
 
+    def changed_by(self, words: set[str]) -> dict[str, float]:
+        """The files that commits with these words changed: the more of the rarer words, and the fewer files, the more it counts."""
+        total, like, shared = self.db.execute("select count(*) from commits").fetchone()[0], defaultdict(float), Counter()
+        for w in sorted(words):
+            told = self.db.execute("select commit_id, words from told join commits on id = commit_id where word = ?", (w,)).fetchall()
+            for commit, size in told:
+                like[commit] += math.log((2 + total) / len(told)) / math.sqrt(size)
+                shared[commit] += 1
+        out = defaultdict(float)
+        for commit in sorted((c for c in like if shared[c] >= 2), key=lambda c: (-like[c], c))[:400]:
+            files = [path for path, in self.db.execute("select path from touched where commit_id = ?", (commit,))]
+            for path in files:
+                out[path] += like[commit] ** 3 / math.sqrt(len(files))
+        return out
+
     def matches(self, ask: str) -> list[tuple[str, list[tuple[float, str]], set[str]]]:
-        """The files whose parts share the rarest words with the task, best first: (path, parts by score, words shared)."""
-        total = self.db.execute("select count(*) from parts").fetchone()[0]
-        score, where, shared = defaultdict(float), {}, defaultdict(set)
-        for w in sorted(trails.path_words(ask)):
+        """The files a task is about, best first: (path, its parts by score, the words shared with the task).
+
+        Four things are weighed, as found by asking for the files that 1,000 later commits of Godot, Freeciv and Threadbare changed:
+        the words of the file's best parts, those of the whole file (BM25), how much of the task one part covers, and past commits like it."""
+        words = trails.path_words(ask)
+        halves = self.halves(ask) - words
+        if not self.lengths:
+            self.lengths = dict(self.db.execute("select path, sum(length) from parts group by path"))
+        total, usual = self.db.execute("select count(*) from parts").fetchone()[0], sum(self.lengths.values()) / (len(self.lengths) or 1)
+        score, where, holds, times_in, worth = defaultdict(float), {}, defaultdict(set), defaultdict(Counter), {}
+        for w in sorted(words | halves):
             rows = self.db.execute("select part, times, named, path, label, length from has join parts on id = part where word = ?", (w,)).fetchall()
-            value = math.log(1 + total / (1 + len(rows)))
+            value, worth[w] = math.log(1 + total / (1 + len(rows))), math.log(1 + len(self.lengths) / (1 + len({r[3] for r in rows})))
+            if w in halves:
+                value, worth[w] = value / 2, worth[w] / 2
             for part, times, named, path, label, length in rows:
                 score[part] += value * (times / (times + length) + named + 0.5 * (w in trails.path_words(path)))
                 where[part] = (path, label)
-                shared[path].add(w)
-        parts = defaultdict(list)
+                holds[part].add(w)
+                times_in[path][w] += times + named
+        parts, best, all_worth = defaultdict(list), defaultdict(float), sum(worth.values()) or 1
         for part, s in score.items():
             path, label = where[part]
-            parts[path].append((s * 0.3 if OTHERS.search(path) else s, label))
-        found = [(path, sorted(ps, reverse=True), shared[path]) for path, ps in parts.items()]
-        return sorted(found, key=lambda r: (-sum(s / 2 ** i for i, (s, _) in enumerate(r[1][:4])), r[0]))
+            parts[path].append((s, label))
+            best[path] = max(best[path], sum(worth[w] for w in holds[part]) / all_worth)
+        for ps in parts.values():
+            ps.sort(key=lambda x: (-x[0], x[1]))
+        of_parts = {path: sum(s / 2 ** i for i, (s, _) in enumerate(ps[:4])) for path, ps in parts.items()}
+        whole = {path: sum(worth[w] * t * 2.2 / (t + 1.2 * (0.25 + 0.75 * self.lengths[path] / usual)) for w, t in found.items())
+                 for path, found in times_in.items()}
+        past = {path: v for path, v in self.changed_by(trails.words(ask)).items() if path in parts or path in self.known()}
+        ranks = defaultdict(float)
+        for weight, by in ((1, of_parts), (1, whole), (0.5, past)):
+            top = max(by.values(), default=0) or 1
+            for path, v in by.items():
+                ranks[path] += weight * v / top
+        for path in ranks:
+            ranks[path] += best[path] + sum(worth.get(w, 0) for w in trails.path_words(path) & (words | halves)) / all_worth
+            ranks[path] *= (0.3 if OTHERS.search(path) else 1) * (0.5 if lean.is_test(path) else 1)
+        return [(path, parts.get(path, []), set(times_in.get(path, ()))) for path in sorted(ranks, key=lambda path: (-ranks[path], path))]
+
+    def halves(self, ask: str) -> set[str]:
+        """The two words a longer one is made of, if the project has both: a signpost may be a sign there."""
+        out = set()
+        for w in {w for w in re.findall(r"[a-z]{7,}", ask.lower()) if w not in trails.STOP}:
+            for at in range(4, len(w) - 2):
+                pair = {w[:at][:6], w[at:][:6]}
+                if len(pair) == 2 and all(self.db.execute("select 1 from has where word = ?", (x,)).fetchone() for x in pair):
+                    out |= pair - set(trails.STOP)
+                    break
+        return out
+
+    def worth(self, words: set[str]) -> dict[str, float]:
+        """How much each word says: one that many functions hold says little."""
+        total = self.db.execute("select count(*) from parts").fetchone()[0]
+        return {w: math.log(1 + total / (1 + self.db.execute("select count(*) from has where word = ?", (w,)).fetchone()[0])) for w in words}
+
+    def known(self) -> set[str]:
+        if not getattr(self, "paths", None) or not self.lengths:
+            self.paths = {path for path, in self.db.execute("select path from files")}
+        return self.paths
 
     def brief(self, ask: str) -> str:
         """A few lines to go with a request, for a hook: nothing unless at least two of its words lead somewhere."""
@@ -385,6 +491,7 @@ class Project:
             self.index = Index.open(self.root, now)
         elif now != self.files.now:
             self.index.update(now)
+            self.index.learn()
         else:
             return self
         self.files.update(now)
@@ -462,9 +569,15 @@ class Project:
         said = dict.fromkeys(m[1] for m in re.finditer(r"([A-Za-z_]\w*(?:(?:::|\.)[A-Za-z_]\w*)*)(\(\))?", ask)
                              if m[2] or "::" in m[1] or TELLING.search(re.split(r"::|\.", m[1])[-1]))
         names = [n for n in said if n not in self.files and n not in self.by_name and 0 < len(self.places(n)) <= MANY][:MANY]
-        if names:
+        rest = trails.path_words(ask) - {w for n in names for w in trails.path_words(n)}
+        if names and (len(rest) <= 1 or CALLERS.search(ask)):
             return "\n".join(self.name_page(n, len(names) == 1) for n in names)
-        return self.task_page(ask)
+        # a report or a wish that only mentions a name is about what it says; the name gets a line
+        return "\n".join([self.task_page(ask)] + [self.name_line(n) for n in names])
+
+    def name_line(self, name: str) -> str:
+        at = [f"{p}:{n}" for p, n in self.places(name)[:3]]
+        return f"{name} is defined at {', '.join(at)}; about(\"{name}\") gives everything that calls it."
 
     def places(self, name: str) -> list[tuple[str, int]]:
         """Where a name is defined. Of Tween::step or tween.step, the ones in a class or file called so, if there are any."""
@@ -580,19 +693,57 @@ class Project:
         return [p for p, _ in self.index.using(name)] if len(name) > 3 else sorted(self.files)
 
     def task_page(self, ask: str) -> str:
+        """The files a task is about, and of the first few the lines that say so, so that the next step is to read the right place."""
         best = self.index.matches(ask)
         if not best:
             return f"Nothing in the project matches {ask!r}. Try the code's own word for it, or about(\"\") for the folders."
-        out = []
-        for path, parts, _ in best[:SHOWN]:
-            out.append(f"{path}: " + ", ".join(label for _, label in parts[:5]))
-            tests = self.tests(path)
-            if tests:
-                out.append("  tests: " + ", ".join(tests[:3]) + (f" and {len(tests) - 3} more" if len(tests) > 3 else ""))
-        for path, _, _ in best[:2]:
-            f = self.files[path]
-            out += ["  " + row for row in ([path] + self.linked("uses", self.uses(f), 3) + self.linked("used by", self.used_by(f), 3)) if row != path]
+        out, words = [], trails.path_words(ask)
+        worth = self.index.worth(words)
+        rows, stems = [], {}
+        for path, parts, _ in best:                     # a header and its source are one row, at the place of the better one
+            stem, ending = path.rsplit(".", 1) if "." in path else (path, "")
+            if ending in ("h", "hpp", "c", "cpp", "cc", "mm"):
+                if stem in stems:
+                    stems[stem].append((path, parts))
+                    continue
+                stems[stem] = []
+            if len(rows) < SHOWN:
+                rows.append((path, parts, stems.get(stem, []) if ending in ("h", "hpp", "c", "cpp", "cc", "mm") else []))
+        for at, (path, parts, other) in enumerate(rows):
+            if other and path.endswith((".h", ".hpp")):             # what it does is in the source
+                (path, parts), other = other[0], [(path, parts), *other[1:]]
+            labels = [label for _, label in parts[:5]]
+            also = f" (and {', '.join(Path(p).name for p, _ in other[:2])})" if other else ""
+            out.append(f"{path}{also}: " + (", ".join(labels) or "changed by commits that say the same"))
+            if at < QUOTED:
+                out += self.quotes(path, labels[:3], words, worth, 6 if at == 0 else 4)
+                tests = self.tests(path)
+                if tests:
+                    out.append("  tests: " + ", ".join(tests[:3]) + (f" and {len(tests) - 3} more" if len(tests) > 3 else ""))
         return "\n".join(out)
+
+    def quotes(self, path: str, labels: list[str], words: set[str], worth: dict[str, float], most: int) -> list[str]:
+        """The lines of these functions that hold the most of a task, with the function each is in."""
+        f, spans = self.files[path], []
+        for label in labels:
+            name, _, line = label.rpartition(":")
+            if line.isdigit() and (name, int(line)) in f.names:
+                spans.append((name, int(line), f.end(f.names.index((name, int(line))))))
+        rows = []
+        for name, first, last in spans:
+            for n in range(first + 1, min(last, first + 400) + 1):
+                found = trails.path_words(f.lines[n - 1][:LONG]) & words
+                if found:
+                    rows.append((sum(worth[w] for w in found), n, name))
+        chosen, told, left = [], Counter(), {n: (name, trails.path_words(f.lines[n - 1][:LONG]) & words) for _, n, name in rows}
+        while left and len(chosen) < most:              # each next line for what the ones before it have not said yet
+            n = max(left, key=lambda n: (sum(worth[w] / 3 ** told[w] for w in left[n][1]), -n))
+            name, found = left.pop(n)
+            if chosen and sum(worth[w] / 3 ** told[w] for w in found) < 0.25 * sum(worth[w] for w in found):
+                break
+            chosen.append((n, name, f.lines[n - 1].strip()))
+            told.update(found)
+        return [f"  {n} in {name}: {text[:150]}" for n, name, text in sorted(chosen)]
 
     # ---- reading and changing
 

@@ -404,3 +404,7 @@ def _(c):
 
 @then("the index is of this version")
 def _(c): assert version(c) == (c.version, 0), version(c)
+
+
+@given('the source file "{path}" says "{text}"')
+def _(c, path, text): put(c, path, text.replace("\\n", "\n").replace("\\t", "\t") + "\n")
