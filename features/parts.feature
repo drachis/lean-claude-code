@@ -295,3 +295,18 @@ Feature: The project's own parts, over MCP
   Scenario: Calls in a bug report are not a question about callers
     When the session asks about "the counting is off after open_door is called while a goblin stands in the room"
     Then it is not told "places in"
+
+  Scenario: A list of callers is never less than a search would give
+    Given the source file "docs/doors.txt" says "open_door is called at noon"
+    When the session asks about "open_door"
+    Then it is told "open_door is also in files that are not read as code: docs/doors.txt"
+
+  Scenario: A list of callers says when it is all there is
+    When the session asks about "open_door"
+    Then it is told "A search of all files in git finds no other file with open_door in it"
+
+  Scenario: Objective-C calls into C++
+    Given the source file "mac/main.mm" says "int main(int argc, char **argv) {\n\tstart_engine(argc);\n}"
+    And the source file "eng/start.cpp" says "void start_engine(int n) {\n\trun(n);\n}"
+    When the session asks about "start_engine"
+    Then it is told "mac/main.mm:2 in main"

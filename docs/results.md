@@ -128,6 +128,20 @@ same setup differs by a factor of 1.33 from one run to the next, so with 48 runs
 
 These sessions only looked for the place to change, with one model (Sonnet). They changed nothing.
 
+### Exact answers: who calls this, on functions drawn by chance
+
+10 functions of Freeciv and Godot, drawn at random from those called in 4 to 12 files, one session for each setup, both with three tools, low effort and
+the 5-minute cache. The true lists were made by reading the files, apart from this project's own index.
+
+| | complete lists | files named | cost for each complete list | steps |
+|---|---|---|---|---|
+| searching | 10 of 10 | 63 of 63 | $0.058 | 5.8 |
+| the answer of `about` given with the question | 10 of 10 | 63 of 63 | **$0.022 (-63%, range -48% to -72%)** | 3.1 |
+
+- The answer was given with the question. Left to ask for it, sessions at low effort call `about` in only about a third of cases.
+- For two functions the answers given were not complete, as Objective-C files were not read. Those sessions noticed, and searched for the rest. Since then
+  such files are read, and each list of callers is compared with a plain search of all files, and names those the index does not read.
+
 ### What it took to describe a whole game
 
 All 18 quests of Threadbare are now described: one Sonnet session per quest, $6.65 together, from $0.23 to $0.51 each. That is the

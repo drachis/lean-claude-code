@@ -29,7 +29,7 @@ DENY = ["Task", "Artifact", "ArtifactComments", "ArtifactData", "CronCreate", "C
         "WebFetch", "PowerShell"]
 START, END = "<!-- lean:tests start (made by lean.py, edits here are lost) -->", "<!-- lean:tests end -->"
 CODE = {".py", ".js", ".jsx", ".ts", ".tsx", ".gd", ".cs", ".go", ".rs", ".java", ".kt", ".rb", ".php", ".lua", ".c",
-        ".cc", ".cpp", ".h", ".hpp", ".swift"}
+        ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".inc", ".inl", ".m", ".mm", ".swift"}
 MAX_LINES = 80      # the block is in the context of every request, so it has to stay small
 MANY = 8            # a file named by more tests than this is better served by the whole suite
 

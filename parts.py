@@ -44,7 +44,7 @@ import trails
 
 CONTENT = {".json", ".ruleset", ".tscn", ".tres", ".cfg", ".ini", ".toml", ".godot", ".dialogue"}
 READ = lean.CODE | CONTENT
-VERSION = 6             # of the kept index: raise it when what is kept changes
+VERSION = 7             # of the kept index: raise it when what is kept changes
 LONG = 1000             # characters of a line that are read for the index; a longer one is data, such as a map's tiles
 LARGE = 300             # files; the index of a project with more is kept on disk
 BIG = 1_000_000         # characters; larger files are left out
@@ -56,7 +56,7 @@ QUOTED = 4              # of which this many with lines of theirs
 SHOWN = 8               # files in the answer to a task
 WORD = re.compile(r"[A-Za-z_]\w{2,}")
 REACHED = re.compile(r"(?<=[.\"'>:])[A-Za-z_]\w{2,}|\b[A-Za-z_]\w{2,}(?=\s*[(.])")     # x.name, "name", name( and name.
-KIN = {s: k for k, group in enumerate(((".js", ".jsx", ".ts", ".tsx"), (".c", ".cc", ".cpp", ".h", ".hpp"),
+KIN = {s: k for k, group in enumerate(((".js", ".jsx", ".ts", ".tsx"), (".c", ".cc", ".cpp", ".cxx", ".h", ".hh", ".hpp", ".inc", ".inl", ".m", ".mm"),
                                        (".java", ".kt"), (".gd", ".tscn", ".tres", ".godot", ".dialogue"))) for s in group}
 HEADERS = (".h", ".hh", ".hpp")
 SCENES = (".tscn", ".godot")
@@ -670,11 +670,12 @@ class Project:
         seen = [(p, n, row.strip()[:110]) for p in self.having(last) for n, row in enumerate(self.files.text(p).splitlines(), 1)
                 if (p, n) not in defined and word.search(row)]
         seen.sort(key=lambda x: (kin(x[0]) not in near, bool(owner) and x[0] not in about, re.search(rf"\b{last}\s*\(", x[2]) is None, x[2].startswith(("//", "#", "--", "*")), lean.is_test(x[0])))
+        rest = self.missed(last)
         if len(seen) <= 25:
             for p, n, row in seen:
                 inside = self.files[p].inside(n)
                 out.append(f"{p}:{n}" + (f" in {inside}" if inside else "") + f": {row}")
-            return "\n".join(out)
+            return "\n".join(out + rest)
         files = defaultdict(list)               # many: a line for each file, with the function and line of each place
         for p, n, _ in seen:
             files[p].append(n)
@@ -686,7 +687,20 @@ class Project:
             out.append(f"{p}: " + "; ".join(f"{name} {','.join(ns)}".strip() for name, ns in within.items()) + (f"; and {len(lines) - 40} more" if len(lines) > 40 else ""))
         if len(files) > 60:
             out.append(f"and {len(files) - 60} more files")
-        return "\n".join(out)
+        return "\n".join(out + rest)
+
+    def missed(self, name: str) -> list[str]:
+        """What a plain search finds and the index does not read, so that a list of callers is never less than a search would give."""
+        try:
+            found = subprocess.run(["git", "-c", "core.quotepath=off", "grep", "-IlwF", "--untracked", "-e", name], cwd=self.root, capture_output=True, text=True,
+                                   encoding="utf-8", errors="replace", timeout=20)
+        except subprocess.TimeoutExpired:
+            found = None
+        if not found or found.returncode > 1:
+            return ["(not checked against a search of all files)"]
+        more = sorted(p for p in found.stdout.splitlines() if p not in self.files)
+        return [f"A search of all files in git finds no other file with {name} in it."] if not more else [
+            f"{name} is also in files that are not read as code: " + ", ".join(more[:12]) + (f" and {len(more) - 12} more" if len(more) > 12 else "")]
 
     def having(self, name: str) -> list[str]:
         """The files with this name in them. A short one is not kept in the index."""
