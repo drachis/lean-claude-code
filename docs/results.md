@@ -117,7 +117,8 @@ same setup differs by a factor of 1.33 from one run to the next, so with 48 runs
 | three tools, low effort, 5-minute cache, no MCP | $0.047 (-58%) | $0.060 (-46%) | 76k (-76%) | 83% |
 | that, and our answer put into the request | $0.033 (-70%) | $0.042 (-62%) | 49k (-85%) | 77% |
 
-- **The way of running a session gave the saving, not the answers.** It was cheaper on all 24 tasks. Part of it is only a price: writing to the
+- **The way of running a session gave the saving, not the answers.** The third row says nothing about finding context, and a project that needs its
+  skills and tools cannot use it. It was cheaper on all 24 tasks. Part of it is only a price: writing to the
   5-minute cache costs less than to the 1-hour one, and a session that pauses for longer than 5 minutes pays to write it again. Most of the tokens
   saved are ones read again from the cache, the cheapest kind.
 - **The -70% did not hold.** On 19 fresh tasks that setup cost 1% more than the same without our answer. Where our answer had missed the file, sessions
@@ -138,6 +139,9 @@ the 5-minute cache. The true lists were made by reading the files, apart from th
 | searching | 10 of 10 | 63 of 63 | $0.058 | 5.8 |
 | the answer of `about` given with the question | 10 of 10 | 63 of 63 | **$0.022 (-63%, range -48% to -72%)** | 3.1 |
 
+- **It is not the lean setup that does it.** The 5 Freeciv functions again in full, ordinary sessions, all tools on and nothing else changed: $0.104 by
+  searching, $0.042 with the answer (-60%; -45% without the one dearest function), all lists complete. The sessions took in 1,400 tokens after their
+  first prompt in place of 13,000. One run each, so this needs repeating.
 - The answer was given with the question. Left to ask for it, sessions at low effort call `about` in only about a third of cases.
 - For two functions the answers given were not complete, as Objective-C files were not read. Those sessions noticed, and searched for the rest. Since then
   such files are read, and each list of callers is compared with a plain search of all files, and names those the index does not read.
